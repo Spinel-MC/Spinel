@@ -1,6 +1,6 @@
-use crate::entity::EntityPosition;
+use crate::entity::metadata::definitions;
 use crate::entity::player::{Player, PlayerSkin};
-use crate::entity::{Entity, TimedPotionEffect};
+use crate::entity::{Entity, EntityPose, EntityPosition, TimedPotionEffect};
 use crate::network::client::instance::Client;
 use crate::world::{ChunkPosition, World};
 use spinel_core::network::clientbound::play::attach_entity::AttachEntityPacket;
@@ -402,6 +402,49 @@ fn skin_refresh_replays_player_to_current_viewers_only() {
             SetEquipmentPacket::get_id(),
             UpdateAttributesPacket::get_id(),
         ]
+    );
+}
+
+#[test]
+fn respawn_replays_alive_player_snapshot_to_current_viewers() {
+    let mut world = World::new_with_dimension_name(
+        uuid::Uuid::new_v4(),
+        spinel_registry::dimension_type::DimensionType::OVERWORLD,
+        Identifier::minecraft("overworld"),
+    );
+    let mut target_client = queued_client();
+    let mut viewer_client = queued_client();
+    let target = entered_player(&mut target_client, "Target");
+    let target_id = target.get_entity_id();
+    let mut viewer = entered_player(&mut viewer_client, "Viewer");
+    viewer.set_position(EntityPosition::new(2.0, 64.0, 0.0, 0.0, 0.0));
+    world.add_entity(Entity::Player(target));
+    world.add_entity(Entity::Player(viewer));
+    world.process_pending_entity_visibility_refreshes().unwrap();
+    viewer_client.discard_queued_outbound_packets();
+
+    world
+        .player_by_addr_mut(&target_client.addr)
+        .unwrap()
+        .set_health(0.0)
+        .unwrap();
+    world.respawn_player(&mut target_client).unwrap();
+
+    let viewer_packet_ids = viewer_client.queued_outbound_packet_ids();
+    assert!(viewer_packet_ids.contains(&SpawnEntityPacket::get_id()));
+    assert!(!viewer_packet_ids.contains(&RemoveEntitiesPacket::get_id()));
+    let metadata_packet = first_metadata_packet_for_entity(&viewer_client, target_id.get_value());
+
+    assert_eq!(
+        metadata_value_from_packet(
+            &metadata_packet,
+            definitions::living_entity::get_health().get_index()
+        ),
+        &MetadataValue::Float(20.0)
+    );
+    assert_eq!(
+        metadata_value_from_packet(&metadata_packet, definitions::get_pose().get_index()),
+        &MetadataValue::Pose(EntityPose::Standing.get_protocol_id())
     );
 }
 

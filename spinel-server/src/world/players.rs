@@ -48,7 +48,36 @@ impl World {
             TeleportFlags::absolute(),
             true,
         )?;
+        self.refresh_respawned_player_to_viewers(player_id)?;
         Ok(true)
+    }
+
+    fn refresh_respawned_player_to_viewers(&mut self, player_id: EntityId) -> Result<()> {
+        let Some(Entity::Player(player)) = self.entity_by_id(player_id) else {
+            return Ok(());
+        };
+        let viewer_ids = player.get_viewers();
+        let snapshot = PlayerViewerSnapshot::from_player(player);
+        viewer_ids.into_iter().try_for_each(|viewer_id| {
+            self.send_respawned_player_snapshot_to_viewer(viewer_id, &snapshot)
+        })
+    }
+
+    fn send_respawned_player_snapshot_to_viewer(
+        &mut self,
+        viewer_id: EntityId,
+        snapshot: &PlayerViewerSnapshot,
+    ) -> Result<()> {
+        let Some(client) = self
+            .entity_by_id_mut(viewer_id)
+            .and_then(|entity| match entity {
+                Entity::Player(player) => player.get_client_mut(),
+                _ => None,
+            })
+        else {
+            return Ok(());
+        };
+        snapshot.dispatch_without_player_info(client)
     }
 
     pub fn teleport_player_with_velocity(

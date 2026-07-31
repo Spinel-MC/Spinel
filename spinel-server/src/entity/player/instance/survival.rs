@@ -267,8 +267,7 @@ impl Player {
             self.refresh_abilities()?;
         }
         let respawn_point = self.dispatch_player_respawn_event();
-        self.living.revive();
-        self.refresh_pose();
+        self.revive_living_state_after_respawn();
         let respawn_position = PlayerPosition::from(respawn_point);
         Ok(Some(EntityPosition::new(
             respawn_position.x,
@@ -277,6 +276,15 @@ impl Player {
             respawn_position.yaw,
             respawn_position.pitch,
         )))
+    }
+
+    fn revive_living_state_after_respawn(&mut self) {
+        self.living.revive();
+        self.metadata.set(
+            &definitions::living_entity::get_health(),
+            MetadataValue::Float(self.living.get_health()),
+        );
+        self.refresh_pose();
     }
 
     pub(super) fn dispatch_player_death_event(
