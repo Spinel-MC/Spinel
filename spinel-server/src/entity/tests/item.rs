@@ -100,6 +100,47 @@ fn vanilla_item_physics_uses_collision_adjusted_vertical_velocity_on_landing() {
 }
 
 #[test]
+fn vanilla_item_physics_pushes_item_out_of_colliding_block() {
+    let mut world = World::new_with_dimension_name(
+        uuid::Uuid::new_v4(),
+        spinel_registry::dimension_type::DimensionType::OVERWORLD,
+        Identifier::minecraft("overworld"),
+    );
+    world
+        .set_block(BlockPosition::new(0, 64, 0), Block::STONE)
+        .unwrap();
+    let snapshot = world.update_snapshot();
+    let mut item_entity = ItemEntity::new(spinel_registry::ItemStack::of(Material::DIAMOND));
+    item_entity.set_physics(ItemEntityPhysics::VanillaPhysics);
+    item_entity.set_no_gravity(true);
+    item_entity.set_position(crate::entity::EntityPosition::new(0.9, 64.5, 0.5, 0.0, 0.0));
+
+    item_entity.movement_tick(&snapshot);
+
+    assert!(item_entity.get_velocity().0.x > 0.0);
+}
+
+#[test]
+fn generic_item_physics_does_not_use_vanilla_stuck_push() {
+    let mut world = World::new_with_dimension_name(
+        uuid::Uuid::new_v4(),
+        spinel_registry::dimension_type::DimensionType::OVERWORLD,
+        Identifier::minecraft("overworld"),
+    );
+    world
+        .set_block(BlockPosition::new(0, 64, 0), Block::STONE)
+        .unwrap();
+    let snapshot = world.update_snapshot();
+    let mut item_entity = ItemEntity::new(spinel_registry::ItemStack::of(Material::DIAMOND));
+    item_entity.set_no_gravity(true);
+    item_entity.set_position(crate::entity::EntityPosition::new(0.9, 64.5, 0.5, 0.0, 0.0));
+
+    item_entity.movement_tick(&snapshot);
+
+    assert!(item_entity.get_velocity().0.x <= 0.0);
+}
+
+#[test]
 fn item_entity_landing_synchronizes_position_and_velocity_immediately() {
     let mut world = World::new_with_dimension_name(
         uuid::Uuid::new_v4(),

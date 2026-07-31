@@ -1,12 +1,13 @@
 use crate::entity::item::metadata::ItemEntityMeta;
 use crate::entity::metadata::definitions;
-use crate::entity::physics::{EntityMovement, simulate_collision};
+use crate::entity::physics::{simulate_collision, EntityMovement};
 use crate::entity::{EntityPosition, GenericEntity};
 use crate::world::{BlockPosition, ChunkPosition, WorldSnapshot};
+use rand::Rng;
 use spinel_core::network::clientbound::play::spawn_entity::SpawnEntityPacket;
 use spinel_network::types::entity_metadata::MetadataValue;
 use spinel_network::types::{Slot, Vector3d, Velocity};
-use spinel_registry::{EntityType, ItemStack};
+use spinel_registry::{BlockShapeBox, EntityType, ItemStack};
 use std::ops::{Deref, DerefMut};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
@@ -20,6 +21,10 @@ const VANILLA_ITEM_HORIZONTAL_RESISTANCE: f64 = 0.9800000190734863;
 const VANILLA_ITEM_VERTICAL_RESISTANCE: f64 = 0.98;
 const VANILLA_ITEM_GROUND_BOUNCE: f64 = -0.5;
 const VANILLA_ITEM_STATIONARY_HORIZONTAL_DISTANCE_SQUARED: f64 = 0.00001;
+const VANILLA_ITEM_COLLISION_DEFLATION: f64 = 0.0000001;
+const VANILLA_ITEM_STUCK_PUSH_DAMPING: f64 = 0.75;
+const VANILLA_ITEM_STUCK_PUSH_RANDOM_SPEED_RANGE: f64 = 0.2;
+const VANILLA_ITEM_STUCK_PUSH_BASE_SPEED: f64 = 0.1;
 const VANILLA_MOVING_MERGE_INTERVAL_TICKS: u64 = 2;
 const VANILLA_STATIONARY_MERGE_INTERVAL_TICKS: u64 = 40;
 const VANILLA_ITEM_LIFETIME_TICKS: u64 = 6000;
@@ -29,6 +34,21 @@ static MERGE_DELAY_TICKS: AtomicU64 = AtomicU64::new(10);
 pub enum ItemEntityPhysics {
     GenericPhysics,
     VanillaPhysics,
+}
+
+#[derive(Clone, Copy)]
+enum ItemStuckPushDirection {
+    North,
+    South,
+    West,
+    East,
+    Up,
+}
+
+#[derive(Clone, Copy)]
+struct ItemStuckPushCandidate {
+    direction: ItemStuckPushDirection,
+    distance: f64,
 }
 
 pub struct ItemEntity {
@@ -110,7 +130,17 @@ impl ItemEntity {
             return None;
         }
         let position_before_movement = self.get_position();
-        let velocity_per_tick = vanilla_item_velocity_per_tick(self);
+        let mut velocity_per_tick = vanilla_item_velocity_per_tick(self);
+        if let Some(stuck_push_velocity_per_tick) =
+            self.vanilla_stuck_push_velocity_per_tick(world, velocity_per_tick)
+        {
+            velocity_per_tick = stuck_push_velocity_per_tick;
+            self.set_velocity(Velocity(Vector3d {
+                x: velocity_per_tick.x * SERVER_TICKS_PER_SECOND,
+                y: velocity_per_tick.y * SERVER_TICKS_PER_SECOND,
+                z: velocity_per_tick.z * SERVER_TICKS_PER_SECOND,
+            }));
+        }
         if !self.should_vanilla_item_move_this_tick(velocity_per_tick) {
             self.set_velocity(Velocity(Vector3d {
                 x: velocity_per_tick.x * SERVER_TICKS_PER_SECOND,
@@ -283,6 +313,75 @@ impl ItemEntity {
         (self.ticks() + entity_id) % 4 == 0
     }
 
+    fn vanilla_stuck_push_velocity_per_tick(
+        &self,
+        world: &WorldSnapshot,
+        velocity_per_tick: Vector3d,
+    ) -> Option<Vector3d> {
+        if !self.is_stuck_in_block_for_vanilla_item_physics(world) {
+            return None;
+        }
+        let position = self.get_position();
+        let bounding_box = self.get_bounding_box();
+        let center_y =
+            position.get_y() + (bounding_box.minimum_y() + bounding_box.maximum_y()) / 2.0;
+        let push_direction =
+            vanilla_item_stuck_push_direction(world, position.get_x(), center_y, position.get_z());
+        Some(vanilla_item_stuck_push_velocity(
+            push_direction,
+            velocity_per_tick,
+        ))
+    }
+
+    fn is_stuck_in_block_for_vanilla_item_physics(&self, world: &WorldSnapshot) -> bool {
+        let position = self.get_position();
+        let bounding_box = self.get_bounding_box().inflate(
+            -VANILLA_ITEM_COLLISION_DEFLATION,
+            -VANILLA_ITEM_COLLISION_DEFLATION,
+            -VANILLA_ITEM_COLLISION_DEFLATION,
+        );
+        let entity_minimum = Vector3d {
+            x: position.get_x() + bounding_box.minimum_x(),
+            y: position.get_y() + bounding_box.minimum_y(),
+            z: position.get_z() + bounding_box.minimum_z(),
+        };
+        let entity_maximum = Vector3d {
+            x: position.get_x() + bounding_box.maximum_x(),
+            y: position.get_y() + bounding_box.maximum_y(),
+            z: position.get_z() + bounding_box.maximum_z(),
+        };
+        let minimum_block = BlockPosition::new(
+            entity_minimum.x.floor() as i32,
+            entity_minimum.y.floor() as i32,
+            entity_minimum.z.floor() as i32,
+        );
+        let maximum_block = BlockPosition::new(
+            entity_maximum.x.floor() as i32,
+            entity_maximum.y.floor() as i32,
+            entity_maximum.z.floor() as i32,
+        );
+
+        (minimum_block.x..=maximum_block.x).any(|block_x| {
+            (minimum_block.y..=maximum_block.y).any(|block_y| {
+                (minimum_block.z..=maximum_block.z).any(|block_z| {
+                    let block_position = BlockPosition::new(block_x, block_y, block_z);
+                    world
+                        .block_state(block_position)
+                        .collision_shape()
+                        .iter()
+                        .any(|shape| {
+                            entity_box_intersects_shape(
+                                entity_minimum,
+                                entity_maximum,
+                                block_position,
+                                shape,
+                            )
+                        })
+                })
+            })
+        })
+    }
+
     pub fn spawn(&mut self) {
         self.spawned_at = Instant::now();
     }
@@ -321,6 +420,145 @@ fn vanilla_item_vertical_velocity_per_tick(item_entity: &ItemEntity) -> f64 {
 
 fn horizontal_distance_squared(velocity: Vector3d) -> f64 {
     velocity.x * velocity.x + velocity.z * velocity.z
+}
+
+fn entity_box_intersects_shape(
+    entity_minimum: Vector3d,
+    entity_maximum: Vector3d,
+    block_position: BlockPosition,
+    shape: &BlockShapeBox,
+) -> bool {
+    let shape_minimum = Vector3d {
+        x: f64::from(block_position.x) + shape.min_x,
+        y: f64::from(block_position.y) + shape.min_y,
+        z: f64::from(block_position.z) + shape.min_z,
+    };
+    let shape_maximum = Vector3d {
+        x: f64::from(block_position.x) + shape.max_x,
+        y: f64::from(block_position.y) + shape.max_y,
+        z: f64::from(block_position.z) + shape.max_z,
+    };
+    entity_minimum.x < shape_maximum.x
+        && entity_maximum.x > shape_minimum.x
+        && entity_minimum.y < shape_maximum.y
+        && entity_maximum.y > shape_minimum.y
+        && entity_minimum.z < shape_maximum.z
+        && entity_maximum.z > shape_minimum.z
+}
+
+fn vanilla_item_stuck_push_direction(
+    world: &WorldSnapshot,
+    x: f64,
+    y: f64,
+    z: f64,
+) -> ItemStuckPushDirection {
+    let block_position = BlockPosition::new(x.floor() as i32, y.floor() as i32, z.floor() as i32);
+    let local_position = Vector3d {
+        x: x - f64::from(block_position.x),
+        y: y - f64::from(block_position.y),
+        z: z - f64::from(block_position.z),
+    };
+    [
+        ItemStuckPushCandidate {
+            direction: ItemStuckPushDirection::North,
+            distance: local_position.z,
+        },
+        ItemStuckPushCandidate {
+            direction: ItemStuckPushDirection::South,
+            distance: 1.0 - local_position.z,
+        },
+        ItemStuckPushCandidate {
+            direction: ItemStuckPushDirection::West,
+            distance: local_position.x,
+        },
+        ItemStuckPushCandidate {
+            direction: ItemStuckPushDirection::East,
+            distance: 1.0 - local_position.x,
+        },
+        ItemStuckPushCandidate {
+            direction: ItemStuckPushDirection::Up,
+            distance: 1.0 - local_position.y,
+        },
+    ]
+    .into_iter()
+    .filter(|candidate| {
+        let offset_position = vanilla_item_stuck_push_offset(block_position, candidate.direction);
+        !vanilla_item_block_has_full_collision_shape(world, offset_position)
+    })
+    .min_by(|left, right| left.distance.total_cmp(&right.distance))
+    .map_or(ItemStuckPushDirection::Up, |candidate| candidate.direction)
+}
+
+fn vanilla_item_stuck_push_offset(
+    block_position: BlockPosition,
+    direction: ItemStuckPushDirection,
+) -> BlockPosition {
+    match direction {
+        ItemStuckPushDirection::North => {
+            BlockPosition::new(block_position.x, block_position.y, block_position.z - 1)
+        }
+        ItemStuckPushDirection::South => {
+            BlockPosition::new(block_position.x, block_position.y, block_position.z + 1)
+        }
+        ItemStuckPushDirection::West => {
+            BlockPosition::new(block_position.x - 1, block_position.y, block_position.z)
+        }
+        ItemStuckPushDirection::East => {
+            BlockPosition::new(block_position.x + 1, block_position.y, block_position.z)
+        }
+        ItemStuckPushDirection::Up => {
+            BlockPosition::new(block_position.x, block_position.y + 1, block_position.z)
+        }
+    }
+}
+
+fn vanilla_item_block_has_full_collision_shape(
+    world: &WorldSnapshot,
+    block_position: BlockPosition,
+) -> bool {
+    let collision_shape = world.block_state(block_position).collision_shape();
+    collision_shape.len() == 1
+        && collision_shape[0].min_x == 0.0
+        && collision_shape[0].min_y == 0.0
+        && collision_shape[0].min_z == 0.0
+        && collision_shape[0].max_x == 1.0
+        && collision_shape[0].max_y == 1.0
+        && collision_shape[0].max_z == 1.0
+}
+
+fn vanilla_item_stuck_push_velocity(
+    direction: ItemStuckPushDirection,
+    velocity_per_tick: Vector3d,
+) -> Vector3d {
+    let push_speed = rand::rng().random_range(0.0..VANILLA_ITEM_STUCK_PUSH_RANDOM_SPEED_RANGE)
+        + VANILLA_ITEM_STUCK_PUSH_BASE_SPEED;
+    let damped_velocity = Vector3d {
+        x: velocity_per_tick.x * VANILLA_ITEM_STUCK_PUSH_DAMPING,
+        y: velocity_per_tick.y * VANILLA_ITEM_STUCK_PUSH_DAMPING,
+        z: velocity_per_tick.z * VANILLA_ITEM_STUCK_PUSH_DAMPING,
+    };
+    match direction {
+        ItemStuckPushDirection::North => Vector3d {
+            z: -push_speed,
+            ..damped_velocity
+        },
+        ItemStuckPushDirection::South => Vector3d {
+            z: push_speed,
+            ..damped_velocity
+        },
+        ItemStuckPushDirection::West => Vector3d {
+            x: -push_speed,
+            ..damped_velocity
+        },
+        ItemStuckPushDirection::East => Vector3d {
+            x: push_speed,
+            ..damped_velocity
+        },
+        ItemStuckPushDirection::Up => Vector3d {
+            y: push_speed,
+            ..damped_velocity
+        },
+    }
 }
 
 fn vanilla_item_horizontal_resistance(

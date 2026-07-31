@@ -264,7 +264,6 @@ impl World {
     }
 
     fn process_living_item_pickups(&mut self) {
-        self.process_player_vanilla_item_pickups();
         let living_entity_ids = self
             .entities
             .iter()

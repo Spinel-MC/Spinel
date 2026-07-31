@@ -36,6 +36,7 @@ impl World {
         self.tick_weather();
         self.dispatch_world_tick_event();
         let world_snapshot = self.update_snapshot();
+        self.process_player_vanilla_item_pickups();
         let mut player_addresses = Vec::new();
         let mut entity_touches = Vec::new();
         let mut moved_entities = Vec::new();
@@ -125,7 +126,8 @@ impl World {
                         );
                         entity_touches.push((entity.get_entity_id(), entity.get_position()));
                         None
-                    }                    Entity::Item(entity) => {
+                    }
+                    Entity::Item(entity) => {
                         if let Some(movement) = entity.movement_tick(&world_snapshot) {
                             entity_movements.push(movement);
                         }

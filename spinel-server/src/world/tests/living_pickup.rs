@@ -3,15 +3,15 @@ use crate::entity::{Entity, EntityPosition, ItemEntity, ItemEntityPhysics, Livin
 use crate::events::pickup_item::PickupItemEvent;
 use crate::network::client::instance::Client;
 use crate::server::MinecraftServer;
-use crate::world::World;
+use crate::world::{ChunkPosition, World};
 use spinel_core::network::clientbound::play::take_item_entity::TakeItemEntityPacket;
 use spinel_macros::fn_event_listener;
-use spinel_network::types::Identifier;
+use spinel_network::types::{Identifier, Vector3d, Velocity};
 use spinel_network::{ConnectionState, DataType};
 use spinel_registry::{EntityType, ItemStack, Material, Registries};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener};
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
 use uuid::Uuid;
 
 static LIVING_PICKUP_TEST_LOCK: Mutex<()> = Mutex::new(());
@@ -39,12 +39,10 @@ fn generic_living_pickup_refreshes_cooldown_sends_removal_and_unregisters_item()
     world.tick_with_registries(&Registries::new_vanilla());
 
     assert!(world.get_entity(item_entity_id).is_none());
-    assert!(
-        world
-            .entity_tracker()
-            .entity_by_id(item_entity_id)
-            .is_none()
-    );
+    assert!(world
+        .entity_tracker()
+        .entity_by_id(item_entity_id)
+        .is_none());
     assert_eq!(
         world
             .get_entity(living_entity_id)
@@ -145,6 +143,36 @@ fn vanilla_player_pickup_uses_player_box_inflated_by_vanilla_pickup_vector() {
     player.mark_chunk_sent_to_client(PlayerChunk::new(0, 0));
     let player_id = player.get_entity_id();
     let mut item_entity = positioned_vanilla_item_entity_at(2.4);
+    let item_entity_id = item_entity.get_entity_id();
+    item_entity.get_view_mut().manual_add(player_id);
+    world.add_entity(Entity::Player(player));
+    world.add_entity(Entity::Item(item_entity));
+
+    world.tick_with_registries(&Registries::new_vanilla());
+
+    assert!(world.get_entity(item_entity_id).is_none());
+}
+
+#[test]
+fn vanilla_player_pickup_happens_before_item_movement_can_leave_pickup_box() {
+    let mut world = World::new_with_dimension_name(
+        uuid::Uuid::new_v4(),
+        spinel_registry::dimension_type::DimensionType::OVERWORLD,
+        Identifier::minecraft("overworld"),
+    );
+    world.load_chunk(ChunkPosition::new(0, 0)).unwrap();
+    let mut viewer_client = queued_client();
+    let mut player = positioned_player(viewer_client.addr.port());
+    player.set_client(&mut viewer_client);
+    player.mark_entered_world();
+    player.mark_chunk_sent_to_client(PlayerChunk::new(0, 0));
+    let player_id = player.get_entity_id();
+    let mut item_entity = positioned_vanilla_item_entity_at(2.4);
+    item_entity.set_velocity(Velocity(Vector3d {
+        x: 60.0,
+        y: 0.0,
+        z: 0.0,
+    }));
     let item_entity_id = item_entity.get_entity_id();
     item_entity.get_view_mut().manual_add(player_id);
     world.add_entity(Entity::Player(player));
