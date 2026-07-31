@@ -16,9 +16,10 @@ const NO_MERGE_DELAY: u64 = u64::MAX;
 const SERVER_TICKS_PER_SECOND: f64 = 20.0;
 const SERVER_TICK_MILLIS: u64 = 50;
 const VANILLA_ITEM_GRAVITY: f64 = 0.04;
-const VANILLA_ITEM_HORIZONTAL_RESISTANCE: f64 = 0.98;
+const VANILLA_ITEM_HORIZONTAL_RESISTANCE: f64 = 0.9800000190734863;
 const VANILLA_ITEM_VERTICAL_RESISTANCE: f64 = 0.98;
 const VANILLA_ITEM_GROUND_BOUNCE: f64 = -0.5;
+const VANILLA_ITEM_STATIONARY_HORIZONTAL_DISTANCE_SQUARED: f64 = 0.00001;
 const VANILLA_MOVING_MERGE_INTERVAL_TICKS: u64 = 2;
 const VANILLA_STATIONARY_MERGE_INTERVAL_TICKS: u64 = 40;
 const VANILLA_ITEM_LIFETIME_TICKS: u64 = 6000;
@@ -110,6 +111,14 @@ impl ItemEntity {
         }
         let position_before_movement = self.get_position();
         let velocity_per_tick = vanilla_item_velocity_per_tick(self);
+        if !self.should_vanilla_item_move_this_tick(velocity_per_tick) {
+            self.set_velocity(Velocity(Vector3d {
+                x: velocity_per_tick.x * SERVER_TICKS_PER_SECOND,
+                y: velocity_per_tick.y * SERVER_TICKS_PER_SECOND,
+                z: velocity_per_tick.z * SERVER_TICKS_PER_SECOND,
+            }));
+            return None;
+        }
         let collision = simulate_collision(
             position_before_movement,
             Velocity(velocity_per_tick),
@@ -261,6 +270,19 @@ impl ItemEntity {
             || position.get_z().floor() != previous_position.get_z().floor()
     }
 
+    fn should_vanilla_item_move_this_tick(&self, velocity_per_tick: Vector3d) -> bool {
+        if !self.is_on_ground() {
+            return true;
+        }
+        if horizontal_distance_squared(velocity_per_tick)
+            > VANILLA_ITEM_STATIONARY_HORIZONTAL_DISTANCE_SQUARED
+        {
+            return true;
+        }
+        let entity_id = u64::try_from(self.get_entity_id().get_value()).unwrap_or(0);
+        (self.ticks() + entity_id) % 4 == 0
+    }
+
     pub fn spawn(&mut self) {
         self.spawned_at = Instant::now();
     }
@@ -295,6 +317,10 @@ fn vanilla_item_vertical_velocity_per_tick(item_entity: &ItemEntity) -> f64 {
         true => velocity_y_per_tick,
         false => velocity_y_per_tick - VANILLA_ITEM_GRAVITY,
     }
+}
+
+fn horizontal_distance_squared(velocity: Vector3d) -> f64 {
+    velocity.x * velocity.x + velocity.z * velocity.z
 }
 
 fn vanilla_item_horizontal_resistance(
