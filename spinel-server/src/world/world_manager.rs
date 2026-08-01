@@ -930,6 +930,14 @@ impl WorldManager {
             .collect()
     }
 
+    pub(crate) fn get_online_player_by_username(&self, username: &str) -> Option<&Player> {
+        self.worlds
+            .iter()
+            .flat_map(World::players)
+            .filter(|player| player.has_entered_world() && player.is_online())
+            .find(|player| player.get_username().eq_ignore_ascii_case(username))
+    }
+
     pub(crate) fn send_chat_message_to_recipients(
         &mut self,
         recipients: &[Uuid],
