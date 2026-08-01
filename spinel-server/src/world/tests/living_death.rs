@@ -7,12 +7,12 @@ use crate::world::World;
 use spinel_core::network::clientbound::play::entity_status::EntityStatusPacket;
 use spinel_core::network::clientbound::play::set_passengers::SetPassengersPacket;
 use spinel_macros::fn_event_listener;
-use spinel_network::types::{Identifier, Vector3d, Velocity};
 use spinel_network::ConnectionState;
+use spinel_network::types::{Identifier, Vector3d, Velocity};
 use spinel_registry::EntityType;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 use uuid::Uuid;
 
 static LIVING_DEATH_TEST_LOCK: Mutex<()> = Mutex::new(());

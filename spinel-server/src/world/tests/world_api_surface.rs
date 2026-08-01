@@ -1,4 +1,4 @@
-use crate::entity::{Entity, EntityPosition, Player, PlayerSpawnPoint};
+use crate::entity::{Entity, EntityPosition, Player, PlayerHand, PlayerSpawnPoint};
 use crate::network::client::instance::Client;
 use crate::server::MinecraftServer;
 use crate::world::{
@@ -12,6 +12,7 @@ use spinel_core::network::clientbound::play::block_entity_data::BlockEntityDataP
 use spinel_core::network::clientbound::play::block_update::BlockUpdatePacket;
 use spinel_core::network::clientbound::play::boss_bar::BossBarPacket;
 use spinel_core::network::clientbound::play::entity_sound_effect::EntitySoundEffectPacket;
+use spinel_core::network::clientbound::play::entity_status::EntityStatusPacket;
 use spinel_core::network::clientbound::play::explosion::ExplosionPacket;
 use spinel_core::network::clientbound::play::game_event::GameEventPacket;
 use spinel_core::network::clientbound::play::initialize_world_border::InitializeWorldBorderPacket;
@@ -22,6 +23,8 @@ use spinel_core::network::clientbound::play::remove_entities::RemoveEntitiesPack
 use spinel_core::network::clientbound::play::respawn::RespawnPacket;
 use spinel_core::network::clientbound::play::set_chunk_cache_center::SetChunkCacheCenterPacket;
 use spinel_core::network::clientbound::play::set_default_spawn_position::SetDefaultSpawnPositionPacket;
+use spinel_core::network::clientbound::play::set_entity_data::SetEntityDataPacket;
+use spinel_core::network::clientbound::play::set_player_inventory::SetPlayerInventoryPacket;
 use spinel_core::network::clientbound::play::set_time::SetTimePacket;
 use spinel_core::network::clientbound::play::sound_effect::SoundEffectPacket;
 use spinel_core::network::clientbound::play::sync_player_pos::SyncPlayerPositionPacket;
@@ -31,7 +34,10 @@ use spinel_network::types::Identifier;
 use spinel_network::types::sound::SoundEvent;
 use spinel_network::{ConnectionState, DataType};
 use spinel_registry::block_entity_type::BlockEntityType;
-use spinel_registry::{Biome, EntityType, Registries};
+use spinel_registry::data_components::vanilla_components::CONSUMABLE;
+use spinel_registry::{
+    Biome, Consumable, EntityType, ItemAnimation, ItemStack, Material, Registries,
+};
 use std::io;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::net::{TcpListener, TcpStream};
@@ -81,6 +87,75 @@ fn world_scheduler_runs_next_tick_before_time_and_tick_end_after_world_work() {
     assert_eq!(world.time(), 200);
     assert_eq!(world.scheduler().next_tick_callback_count(), 0);
     assert_eq!(world.scheduler().tick_end_callback_count(), 0);
+}
+
+#[test]
+fn completed_item_use_sends_finish_status_then_hand_slot_then_active_hand_stop_metadata() {
+    let mut server = MinecraftServer::new();
+    let mut world = World::new_with_dimension_name(
+        uuid::Uuid::new_v4(),
+        spinel_registry::dimension_type::DimensionType::OVERWORLD,
+        Identifier::minecraft("overworld"),
+    );
+    let mut client = test_client();
+    client.state = ConnectionState::Play;
+    client.server_ptr = Some(&mut server as *mut MinecraftServer as usize);
+    client.enable_outbound_packet_queue();
+    let mut player = Player::new(Uuid::new_v4(), "Consumer".to_string(), 0, client.addr);
+    let item_stack = ItemStack::of(Material::APPLE).with(
+        CONSUMABLE,
+        Consumable::new(
+            0.1,
+            ItemAnimation::Eat,
+            Identifier::minecraft("entity.generic.eat"),
+            true,
+            Vec::new(),
+        ),
+    );
+    player.set_client(&mut client);
+    player.mark_entered_world();
+    player.set_item_in_hand(PlayerHand::Main, item_stack);
+    player
+        .use_item(PlayerHand::Main, 0, &mut server, &mut client)
+        .unwrap();
+    world.add_entity(Entity::Player(player));
+    world.tick();
+    client.discard_queued_outbound_packets();
+
+    world.tick();
+
+    let packet_ids = client.queued_outbound_packet_ids();
+    let packet_payloads = client.queued_outbound_packet_payloads();
+    let hand_slot_packet = packet_payloads
+        .iter()
+        .find_map(|(packet_id, payload)| {
+            (*packet_id == SetPlayerInventoryPacket::get_id())
+                .then(|| SetPlayerInventoryPacket::decode(&mut payload.as_slice()).unwrap())
+        })
+        .unwrap();
+    let active_hand_metadata_packet = packet_payloads
+        .iter()
+        .find_map(|(packet_id, payload)| {
+            (*packet_id == SetEntityDataPacket::get_id())
+                .then(|| SetEntityDataPacket::decode(&mut payload.as_slice()).unwrap())
+        })
+        .unwrap();
+    assert_packet_order(
+        &packet_ids,
+        &[
+            EntityStatusPacket::get_id(),
+            SetPlayerInventoryPacket::get_id(),
+            SetEntityDataPacket::get_id(),
+        ],
+    );
+    assert_eq!(hand_slot_packet.slot, 0);
+    assert!(
+        active_hand_metadata_packet
+            .entries
+            .0
+            .iter()
+            .any(|entry| entry.index == 8)
+    );
 }
 
 #[test]

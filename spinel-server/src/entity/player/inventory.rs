@@ -9,6 +9,7 @@ use spinel_core::network::clientbound::play::set_cursor_item::SetCursorItemPacke
 use spinel_core::network::clientbound::play::set_player_inventory::SetPlayerInventoryPacket;
 use spinel_network::types::{Array, Slot};
 use spinel_network::wrappers::NbtTextComponent;
+use spinel_registry::ItemStack;
 use std::io;
 
 impl Player {
@@ -116,6 +117,15 @@ impl Player {
         let Some(item_stack) = self.get_item_at(slot) else {
             return Ok(());
         };
+        self.sync_item_stack_at_slot(slot, &item_stack, client)
+    }
+
+    pub(crate) fn sync_item_stack_at_slot(
+        &self,
+        slot: i32,
+        item_stack: &ItemStack,
+        client: &mut Client,
+    ) -> io::Result<()> {
         if self.get_slot_is_in_open_inventory(slot) {
             let Some(inventory) = self.get_opened_inventory() else {
                 return Ok(());
@@ -124,21 +134,21 @@ impl Player {
                 container_id: inventory.id(),
                 state_id: 0,
                 slot: self.get_window_slot(slot) as i16,
-                item: Slot::from_item_stack(&item_stack),
+                item: Slot::from_item_stack(item_stack),
             }
             .dispatch(client);
         }
         match crate::inventory::PlayerInventory::packet_slot(self.get_window_slot(slot)) {
             PlayerInventoryPacketSlot::PlayerInventory(packet_slot) => SetPlayerInventoryPacket {
                 slot: packet_slot,
-                item: Slot::from_item_stack(&item_stack),
+                item: Slot::from_item_stack(item_stack),
             }
             .dispatch(client),
             PlayerInventoryPacketSlot::Window(packet_slot) => ContainerSetSlotPacket {
                 container_id: 0,
                 state_id: 0,
                 slot: packet_slot as i16,
-                item: Slot::from_item_stack(&item_stack),
+                item: Slot::from_item_stack(item_stack),
             }
             .dispatch(client),
         }
