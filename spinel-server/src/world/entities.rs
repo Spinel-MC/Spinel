@@ -294,11 +294,28 @@ impl World {
         Ok(true)
     }
 
-    fn broadcast_entity_status(&mut self, entity_id: i32, status: i8) -> Result<()> {
+    pub(in crate::world) fn broadcast_entity_status_to_viewers(
+        &mut self,
+        entity_id: i32,
+        status: i8,
+    ) -> Result<()> {
+        let Some(viewer_ids) = self
+            .entities
+            .iter()
+            .find(|entity| entity.get_entity_id().get_value() == entity_id)
+            .map(Entity::get_viewers)
+        else {
+            return Ok(());
+        };
         self.entities
             .iter_mut()
             .filter_map(|entity| match entity {
-                Entity::Player(player) if player.has_entered_world() => Some(player),
+                Entity::Player(player)
+                    if player.has_entered_world()
+                        && viewer_ids.contains(&player.get_entity_id()) =>
+                {
+                    Some(player)
+                }
                 _ => None,
             })
             .filter_map(Player::get_client_mut)

@@ -1,6 +1,6 @@
 use crate::entity::item::metadata::ItemEntityMeta;
 use crate::entity::metadata::definitions;
-use crate::entity::physics::{simulate_collision, EntityMovement};
+use crate::entity::physics::{EntityMovement, simulate_collision};
 use crate::entity::{EntityPosition, GenericEntity};
 use crate::world::{BlockPosition, ChunkPosition, WorldSnapshot};
 use rand::Rng;

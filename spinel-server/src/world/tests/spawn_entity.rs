@@ -37,11 +37,13 @@ fn world_spawn_entity_delegates_summon_nbt_to_the_entity_owner() {
         "Spawned"
     );
     assert!(entity.is_glowing());
-    assert!(entity
-        .get_entity_meta_mut()
-        .as_armor_stand()
-        .expect("armor stand entity must expose ArmorStandMeta")
-        .is_small());
+    assert!(
+        entity
+            .get_entity_meta_mut()
+            .as_armor_stand()
+            .expect("armor stand entity must expose ArmorStandMeta")
+            .is_small()
+    );
 }
 
 #[test]

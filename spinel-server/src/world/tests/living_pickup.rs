@@ -10,8 +10,8 @@ use spinel_network::types::{Identifier, Vector3d, Velocity};
 use spinel_network::{ConnectionState, DataType};
 use spinel_registry::{EntityType, ItemStack, Material, Registries};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 use uuid::Uuid;
 
 static LIVING_PICKUP_TEST_LOCK: Mutex<()> = Mutex::new(());
@@ -39,10 +39,12 @@ fn generic_living_pickup_refreshes_cooldown_sends_removal_and_unregisters_item()
     world.tick_with_registries(&Registries::new_vanilla());
 
     assert!(world.get_entity(item_entity_id).is_none());
-    assert!(world
-        .entity_tracker()
-        .entity_by_id(item_entity_id)
-        .is_none());
+    assert!(
+        world
+            .entity_tracker()
+            .entity_by_id(item_entity_id)
+            .is_none()
+    );
     assert_eq!(
         world
             .get_entity(living_entity_id)

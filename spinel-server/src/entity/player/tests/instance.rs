@@ -2541,6 +2541,8 @@ fn player_item_use_state_matches_reference_timing_and_eating_checks() {
     assert_eq!(player.get_current_item_use_time(), 0);
     assert!(player.tick().is_none());
     assert_eq!(player.get_current_item_use_time(), 1);
+    assert!(player.tick().is_none());
+    assert_eq!(player.get_current_item_use_time(), 2);
     let item_use_completion = player.tick().unwrap();
     assert_eq!(
         item_use_completion.entity_id,

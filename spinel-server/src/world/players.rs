@@ -915,12 +915,13 @@ impl World {
         &mut self,
         completion: crate::entity::player::PlayerItemUseCompletion,
     ) -> Result<()> {
-        let _ = self.broadcast_entity_status(completion.entity_id, completion.status);
         let player = unsafe { &mut *completion.player };
         let Some(client) = player.get_client_mut().map(|client| client as *mut Client) else {
+            let _ = self.broadcast_entity_status_to_viewers(completion.entity_id, completion.status);
             return Ok(());
         };
         let client = unsafe { &mut *client };
+        let _ = self.broadcast_entity_status_to_viewers(completion.entity_id, completion.status);
         let Some(server_ptr) = client.server_ptr else {
             return self.refresh_player_metadata_by_entity_id(completion.entity_id);
         };
@@ -932,7 +933,13 @@ impl World {
             server,
             client,
         )?;
-        self.refresh_player_metadata_by_entity_id(completion.entity_id)
+        let player_id = player.get_entity_id();
+        let metadata_packet = player.get_metadata_packet();
+        let _ = player.get_dirty_metadata_packet();
+        player.sync_consumable_hands_as_air(client)?;
+        self.send_packet_to_player_viewers_and_self(player_id, metadata_packet)?;
+        let player = unsafe { &mut *completion.player };
+        player.sync_consumable_hands(client)
     }
 
     fn refresh_player_metadata_by_entity_id(&mut self, entity_id: i32) -> Result<()> {
@@ -948,11 +955,7 @@ impl World {
         let Some(metadata_packet) = player.get_dirty_metadata_packet() else {
             return Ok(());
         };
-        self.broadcast_player_metadata(
-            changed_player_id,
-            metadata_packet.entity_id,
-            metadata_packet.entries.0,
-        )
+        self.send_packet_to_player_viewers_and_self(changed_player_id, metadata_packet)
     }
 
     pub(crate) fn remove_player_by_connection_address(&mut self, addr: &SocketAddr) -> Result<()> {

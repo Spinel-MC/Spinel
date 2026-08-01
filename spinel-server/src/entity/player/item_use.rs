@@ -186,6 +186,26 @@ impl Player {
         }
     }
 
+    pub(crate) fn sync_consumable_hands_as_air(&self, client: &mut Client) -> io::Result<()> {
+        [PlayerHand::Main, PlayerHand::Off]
+            .into_iter()
+            .filter(|hand| self.get_item_in_hand(*hand).has(CONSUMABLE))
+            .try_for_each(|hand| {
+                self.sync_item_stack_at_slot(
+                    self.inventory_slot_for_hand(hand),
+                    &ItemStack::air(),
+                    client,
+                )
+            })
+    }
+
+    pub(crate) fn sync_consumable_hands(&self, client: &mut Client) -> io::Result<()> {
+        [PlayerHand::Main, PlayerHand::Off]
+            .into_iter()
+            .filter(|hand| self.get_item_in_hand(*hand).has(CONSUMABLE))
+            .try_for_each(|hand| self.sync_slot(self.inventory_slot_for_hand(hand), client))
+    }
+
     pub(crate) fn cancel_item_use(
         &mut self,
         server: &mut MinecraftServer,
@@ -220,8 +240,14 @@ impl Player {
             return None;
         }
         let item_stack = self.get_item_in_hand(hand);
+        if consumable_item_use_waits_for_client_prediction(
+            &item_stack,
+            self.get_current_item_use_time(),
+            self.item_use_time,
+        ) {
+            return None;
+        }
         let duration = self.get_current_item_use_time();
-        self.refresh_active_hand(false, self.item_use_hand == Some(PlayerHand::Off), false);
         self.clear_item_use();
         Some(PlayerItemUseCompletion {
             entity_id: self.get_entity_id().get_value(),
@@ -244,7 +270,10 @@ impl Player {
         let mut event =
             PlayerFinishItemUseEvent::new(self as *mut Player, hand, item_stack.clone(), duration);
         event.dispatch(server, client);
-        self.apply_consumed_item(hand, item_stack, server, client)
+        self.apply_consumed_item(hand, item_stack, server, client)?;
+        self.refresh_active_hand(false, hand == PlayerHand::Off, false);
+        self.clear_item_use();
+        Ok(())
     }
 
     fn apply_consumed_item(
@@ -502,6 +531,14 @@ fn random_unit(tick: u64, salt: u64) -> f32 {
 
 fn player_hand_item_is_food(item_stack: ItemStack) -> bool {
     item_stack.has(FOOD) || item_stack.material() == &Material::POTION
+}
+
+fn consumable_item_use_waits_for_client_prediction(
+    item_stack: &ItemStack,
+    current_item_use_time: u64,
+    item_use_time: u64,
+) -> bool {
+    item_stack.has(CONSUMABLE) && current_item_use_time == item_use_time
 }
 
 fn item_use_state(
