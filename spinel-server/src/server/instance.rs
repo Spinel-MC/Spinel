@@ -7,11 +7,13 @@ use crate::events::signal::{ServerSignal, SignalEvent};
 use crate::events::startup::StartupEvent;
 use crate::network::client::instance::Client;
 use crate::network::connection_manager::ConnectionManager;
+use crate::network::protocol_threads::DEFAULT_NETWORK_THREAD_COUNT;
 use crate::registry_cache::RegistryCache;
 use crate::scheduler::{Scheduler, Task, TaskSchedule};
 use crate::server::packet_router::PacketRouter;
 use crate::server::{Auth, EventHandler, GlobalEventHandler, GlobalPacketHandler, PacketHandler};
 use crate::world::WorldManager;
+use spinel_core::network::serverbound::play::keep_alive::KeepAlivePacket;
 use spinel_network::ConnectionState;
 use spinel_network::types::ClientInformation;
 use spinel_registry::Registries;
@@ -29,6 +31,7 @@ pub struct MinecraftServer {
     pub registries: Registries,
     pub command_manager: CommandManager,
     pub ticks_per_second: u32,
+    pub network_thread_count: usize,
     pub current_tick: u64,
     auth: Auth,
     pub is_ticking: Arc<AtomicBool>,
@@ -57,6 +60,7 @@ impl MinecraftServer {
             registries,
             command_manager: CommandManager::new(),
             ticks_per_second: DEFAULT_TICKS_PER_SECOND,
+            network_thread_count: DEFAULT_NETWORK_THREAD_COUNT,
             current_tick: 0,
             auth,
             is_ticking: Arc::new(AtomicBool::new(false)),
@@ -235,6 +239,18 @@ impl MinecraftServer {
     pub fn set_tick_rate(&mut self, ticks_per_second: u32) {
         self.ticks_per_second = ticks_per_second.max(1);
         self.sync_client_tick_rate();
+    }
+
+    pub fn set_network_thread_count(&mut self, network_thread_count: usize) {
+        self.network_thread_count = network_thread_count.max(1);
+    }
+
+    pub fn get_network_thread_count(&self) -> usize {
+        self.network_thread_count
+    }
+
+    pub(crate) fn packet_should_be_queued(client: &Client, packet_id: i32) -> bool {
+        client.state == ConnectionState::Play && packet_id != KeepAlivePacket::get_id()
     }
 
     pub(crate) fn sync_client_tick_rate(&mut self) {

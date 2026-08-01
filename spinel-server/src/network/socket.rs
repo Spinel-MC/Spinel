@@ -1,5 +1,6 @@
 use crate::events::network::packet_error::{PacketErrorEvent, PacketErrorStage};
 use crate::network::client::instance::Client;
+use crate::network::protocol_threads::{ProtocolThreadPool, ProtocolWork};
 use crate::server::MinecraftServer;
 use spinel_core::network::serverbound::play::keep_alive::KeepAlivePacket;
 use spinel_network::DataType;
@@ -9,9 +10,11 @@ use spinel_network::{ConnectionState, Recipient};
 use std::io::{Error, ErrorKind};
 use std::net::{Shutdown, SocketAddr};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::net::{TcpListener, TcpStream};
+use tokio::runtime::Handle;
 use tokio::task;
 
 const LISTENER_STOP_POLL_INTERVAL: Duration = Duration::from_millis(50);
@@ -34,6 +37,10 @@ impl ServerSocketRuntime {
     ) -> Result<(), Error> {
         let listener = TcpListener::bind(format!("{}:{}", address, port)).await?;
         Self::dispatch_server_started(&server_arc, address, port);
+        let protocol_threads = Arc::new(ProtocolThreadPool::new(
+            Self::network_thread_count(&server_arc),
+            Handle::current(),
+        ));
 
         while Self::server_is_running(&server_arc) {
             let accept_result =
@@ -47,6 +54,7 @@ impl ServerSocketRuntime {
             }
             tokio::spawn(Self::handle_client_connection(
                 server_arc.clone(),
+                protocol_threads.clone(),
                 stream,
                 addr,
             ));
@@ -71,6 +79,7 @@ impl ServerSocketRuntime {
 
     async fn handle_client_connection(
         server_arc: Arc<Mutex<MinecraftServer>>,
+        protocol_threads: Arc<ProtocolThreadPool>,
         stream: TcpStream,
         addr: SocketAddr,
     ) {
@@ -87,7 +96,14 @@ impl ServerSocketRuntime {
             return;
         };
         task::spawn_blocking(move || {
-            Self::run_client_loop(server_arc, client, read_stream, connection_status, addr)
+            Self::run_client_loop(
+                server_arc,
+                protocol_threads,
+                client,
+                read_stream,
+                connection_status,
+                addr,
+            )
         });
     }
 
@@ -174,6 +190,7 @@ impl ServerSocketRuntime {
 
     fn run_client_loop(
         server_arc: Arc<Mutex<MinecraftServer>>,
+        protocol_threads: Arc<ProtocolThreadPool>,
         client: Arc<Mutex<Client>>,
         mut read_stream: std::net::TcpStream,
         connection_status: Arc<AtomicBool>,
@@ -196,11 +213,25 @@ impl ServerSocketRuntime {
                 break;
             };
             let payload = packet_bytes[payload_pos..].to_vec();
-            Self::dispatch_packet(&server_arc, &client, &mut decoder, packet_id, payload);
+            Self::dispatch_packet(
+                &server_arc,
+                &protocol_threads,
+                &client,
+                &mut decoder,
+                packet_id,
+                payload,
+            );
         }
 
         connection_status.store(false, Ordering::SeqCst);
         let _ = read_stream.shutdown(Shutdown::Both);
+    }
+
+    fn network_thread_count(server_arc: &Arc<Mutex<MinecraftServer>>) -> usize {
+        server_arc
+            .lock()
+            .map(|server| server.get_network_thread_count())
+            .unwrap_or(1)
     }
 
     fn read_frame(
@@ -236,6 +267,7 @@ impl ServerSocketRuntime {
 
     fn dispatch_packet(
         server_arc: &Arc<Mutex<MinecraftServer>>,
+        protocol_threads: &Arc<ProtocolThreadPool>,
         client: &Arc<Mutex<Client>>,
         decoder: &mut spinel_network::decoder::PacketDecoder,
         packet_id: i32,
@@ -244,21 +276,16 @@ impl ServerSocketRuntime {
         if Self::handle_keep_alive_without_server(client, packet_id, &payload) {
             return;
         }
-        let Ok(mut server) = server_arc.lock() else {
-            return;
-        };
-        let Ok(mut client) = client.lock() else {
-            return;
-        };
-
-        let packet_has_codec = server.has_codec_for(packet_id, client.state);
-        if packet_has_codec && Self::packet_should_be_queued(&client, packet_id) {
-            server.queue_player_packet(packet_id, &mut client, payload);
-        } else {
-            server.dispatch_packet(packet_id, &mut client, payload);
-        }
-
-        Self::sync_decoder_state(decoder, &mut client);
+        let (completion, completion_receiver) = mpsc::channel();
+        protocol_threads.dispatch(ProtocolWork {
+            server_arc: server_arc.clone(),
+            client: client.clone(),
+            packet_id,
+            payload,
+            completion,
+        });
+        let _ = completion_receiver.recv();
+        Self::sync_decoder_state(decoder, client);
     }
 
     fn handle_keep_alive_without_server(
@@ -275,14 +302,13 @@ impl ServerSocketRuntime {
         client.handle_keep_alive_payload(payload).unwrap_or(false)
     }
 
-    fn packet_should_be_queued(client: &Client, packet_id: i32) -> bool {
-        client.state == ConnectionState::Play && packet_id != KeepAlivePacket::get_id()
-    }
-
     fn sync_decoder_state(
         decoder: &mut spinel_network::decoder::PacketDecoder,
-        client: &mut Client,
+        client: &Arc<Mutex<Client>>,
     ) {
+        let Ok(mut client) = client.lock() else {
+            return;
+        };
         if let Some(key) = client.pending_encryption.take() {
             decoder.enable_encryption(&key);
         }
