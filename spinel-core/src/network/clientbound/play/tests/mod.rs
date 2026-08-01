@@ -40,6 +40,7 @@ mod player_chat;
 mod player_info_remove;
 mod player_info_update;
 mod player_look_at;
+mod plugin_message;
 mod projectile_power;
 mod recipe_book_add;
 mod remove_entities;
