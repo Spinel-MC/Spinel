@@ -20,4 +20,15 @@ impl Component {
             extra: Vec::new(),
         }
     }
+
+    pub fn object(contents: crate::component::variant::ObjectContents) -> ComponentBuilder {
+        ComponentBuilder {
+            content: ComponentType::Object {
+                contents,
+                fallback: None,
+            },
+            style: Style::empty(),
+            extra: Vec::new(),
+        }
+    }
 }

@@ -30,6 +30,7 @@ pub enum HoverEvent {
 pub struct HoverItem {
     pub id: String,
     pub count: i32,
+    pub components: NbtCompound,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -145,6 +146,12 @@ impl Serialize for HoverEvent {
                 hover_event.serialize_entry("id", &item.id)?;
                 if item.count != 1 {
                     hover_event.serialize_entry("count", &item.count)?;
+                }
+                if !item.components.0.is_empty() {
+                    hover_event.serialize_entry(
+                        "components",
+                        &nbt_to_json(Nbt::Compound(item.components.clone())),
+                    )?;
                 }
             }
             Self::ShowEntity(entity) => {
@@ -271,7 +278,18 @@ where
         }
         None => 1,
     };
-    Ok(HoverItem { id, count })
+    let components = match payload.remove("components") {
+        Some(components) => match json_to_nbt(components) {
+            Some(Nbt::Compound(components)) => components,
+            _ => return Err(E::custom("hover item components must be a compound")),
+        },
+        None => NbtCompound::new(),
+    };
+    Ok(HoverItem {
+        id,
+        count,
+        components,
+    })
 }
 
 fn decode_hover_entity_payload<E>(payload: &mut BTreeMap<String, Value>) -> Result<HoverEntity, E>

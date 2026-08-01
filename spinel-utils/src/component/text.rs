@@ -2,7 +2,7 @@ use crate::component::builder::ComponentBuilder;
 use crate::component::color::TextColor;
 use crate::component::events::{ClickEvent, HoverEvent};
 use crate::component::style::Style;
-use crate::component::variant::{ComponentType, NbtSource};
+use crate::component::variant::{ComponentType, NbtSource, ObjectContents};
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct TextComponent {
@@ -66,6 +66,10 @@ impl TextComponent {
             interpret: false,
             separator: None,
         })
+    }
+
+    pub fn object(contents: ObjectContents) -> ComponentBuilder {
+        ComponentBuilder::object(contents)
     }
 
     pub fn click_event(&self) -> Option<&ClickEvent> {

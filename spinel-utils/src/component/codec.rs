@@ -1,5 +1,7 @@
 use crate::component::text::TextComponent;
-use crate::component::variant::{ComponentType, NbtSource};
+use crate::component::variant::{
+    ComponentType, NbtSource, ObjectContents, PlayerHeadObjectContents, SpriteObjectContents,
+};
 use serde::ser::SerializeMap;
 use serde::{Serialize, Serializer};
 use serde_json::{Value, json};
@@ -72,8 +74,48 @@ fn component_fields(component: &TextComponent) -> serde_json::Map<String, Value>
             }
             insert_optional_component(&mut fields, "separator", separator.as_deref());
         }
+        ComponentType::Object { contents, fallback } => {
+            fields.insert("type".to_owned(), json!("object"));
+            insert_object_contents(&mut fields, contents);
+            insert_optional_component(&mut fields, "fallback", fallback.as_deref());
+        }
     }
     fields
+}
+
+fn insert_object_contents(fields: &mut serde_json::Map<String, Value>, contents: &ObjectContents) {
+    match contents {
+        ObjectContents::Sprite(sprite) => insert_sprite_contents(fields, sprite),
+        ObjectContents::PlayerHead(player_head) => insert_player_head_contents(fields, player_head),
+    }
+}
+
+fn insert_sprite_contents(
+    fields: &mut serde_json::Map<String, Value>,
+    sprite: &SpriteObjectContents,
+) {
+    if let Some(atlas) = &sprite.atlas {
+        fields.insert("atlas".to_owned(), json!(atlas));
+    }
+    fields.insert("sprite".to_owned(), json!(sprite.sprite));
+}
+
+fn insert_player_head_contents(
+    fields: &mut serde_json::Map<String, Value>,
+    player_head: &PlayerHeadObjectContents,
+) {
+    fields.insert(
+        "player".to_owned(),
+        json!({
+            "name": player_head.name,
+            "id": player_head.id,
+            "properties": player_head.properties,
+            "body": player_head.texture,
+        }),
+    );
+    if !player_head.hat {
+        fields.insert("hat".to_owned(), json!(false));
+    }
 }
 
 fn merge_style(

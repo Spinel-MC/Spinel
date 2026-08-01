@@ -1,7 +1,11 @@
 use crate::component::text::TextComponent;
-use crate::component::variant::{ComponentType, NbtSource};
+use crate::component::variant::{
+    ComponentType, NbtSource, ObjectContents, PlayerHeadObjectContents, PlayerHeadProfileProperty,
+    SpriteObjectContents,
+};
 use serde::{Deserialize, Deserializer};
 use serde_json::Value;
+use uuid::Uuid;
 
 impl<'de> Deserialize<'de> for TextComponent {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
@@ -60,7 +64,89 @@ fn parse_non_text_content(
     if let Some(nbt_path) = object.remove("nbt").and_then(value_to_string) {
         return parse_nbt(object, nbt_path);
     }
+    if object
+        .get("type")
+        .and_then(Value::as_str)
+        .is_some_and(|component_type| component_type == "object")
+        || object.contains_key("sprite")
+        || object.contains_key("player")
+    {
+        return parse_object(object);
+    }
     Ok(ComponentType::Empty)
+}
+
+fn parse_object(object: &mut serde_json::Map<String, Value>) -> Result<ComponentType, String> {
+    object.remove("type");
+    let fallback = take_component(object, "fallback")?;
+    let contents = if let Some(sprite) = object.remove("sprite").and_then(value_to_string) {
+        ObjectContents::Sprite(SpriteObjectContents {
+            atlas: object.remove("atlas").and_then(value_to_string),
+            sprite,
+        })
+    } else if let Some(player) = object.remove("player") {
+        ObjectContents::PlayerHead(parse_player_head(player, object)?)
+    } else {
+        return Err("object component is missing contents".to_owned());
+    };
+    Ok(ComponentType::Object { contents, fallback })
+}
+
+fn parse_player_head(
+    value: Value,
+    object: &mut serde_json::Map<String, Value>,
+) -> Result<PlayerHeadObjectContents, String> {
+    let Value::Object(mut player) = value else {
+        return Err("player head object must be an object".to_owned());
+    };
+    Ok(PlayerHeadObjectContents {
+        name: player.remove("name").and_then(value_to_string),
+        id: player
+            .remove("id")
+            .and_then(value_to_string)
+            .and_then(|id| Uuid::parse_str(&id).ok()),
+        properties: parse_profile_properties(player.remove("properties"))?,
+        texture: player
+            .remove("body")
+            .or_else(|| player.remove("texture"))
+            .and_then(value_to_string),
+        hat: object
+            .remove("hat")
+            .and_then(|value| value.as_bool())
+            .unwrap_or(true),
+    })
+}
+
+fn parse_profile_properties(
+    value: Option<Value>,
+) -> Result<Vec<PlayerHeadProfileProperty>, String> {
+    let Some(value) = value else {
+        return Ok(Vec::new());
+    };
+    let Value::Array(properties) = value else {
+        return Err("player head properties must be an array".to_owned());
+    };
+    properties
+        .into_iter()
+        .map(parse_profile_property)
+        .collect::<Result<Vec<_>, _>>()
+}
+
+fn parse_profile_property(value: Value) -> Result<PlayerHeadProfileProperty, String> {
+    let Value::Object(mut property) = value else {
+        return Err("player head property must be an object".to_owned());
+    };
+    Ok(PlayerHeadProfileProperty {
+        name: property
+            .remove("name")
+            .and_then(value_to_string)
+            .unwrap_or_default(),
+        value: property
+            .remove("value")
+            .and_then(value_to_string)
+            .unwrap_or_default(),
+        signature: property.remove("signature").and_then(value_to_string),
+    })
 }
 
 fn parse_score(value: Value) -> Result<ComponentType, String> {
