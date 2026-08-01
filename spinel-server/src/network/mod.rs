@@ -4,6 +4,7 @@ pub mod connection_manager;
 pub mod handshake;
 pub mod login;
 pub mod play;
+pub(crate) mod protocol_threads;
 pub mod socket;
 pub mod status;
 
