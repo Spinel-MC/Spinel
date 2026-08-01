@@ -11,10 +11,6 @@ use spinel_core::network::serverbound::login::login_start::LoginStartPacket;
 use spinel_macros::{fn_event_listener, fn_packet_listener};
 use spinel_network::types::game_profile::GameProfile;
 use spinel_utils::component::Component;
-use spinel_utils::component::color::{NamedTextColor, TextColor};
-use spinel_utils::component::text::TextComponent;
-
-const ALREADY_CONNECTED_REASON: &str = "You are already on this server";
 
 struct LoginAuthenticationArtifacts {
     private_key: RsaPrivateKey,
@@ -39,11 +35,6 @@ impl<'a> LoginStartHandler<'a> {
             username: packet.name,
             properties: Vec::new(),
         };
-        if should_authenticate
-            && self.online_player_name_is_already_connected(&game_profile.username)
-        {
-            return self.kick_already_connected_player();
-        }
         let authentication_artifacts = if should_authenticate {
             let Some(authentication_artifacts) = self.create_authentication_artifacts() else {
                 return self.kick_for_invalid_login_sequence();
@@ -58,20 +49,6 @@ impl<'a> LoginStartHandler<'a> {
         }
 
         self.dispatch_login_response(game_profile, authentication_artifacts)
-    }
-
-    fn online_player_name_is_already_connected(&self, username: &str) -> bool {
-        self.server
-            .world_manager
-            .get_online_player_by_username(username)
-            .is_some()
-    }
-
-    fn kick_already_connected_player(&mut self) -> bool {
-        let _ = self
-            .server
-            .kick(self.client, already_connected_disconnect_message());
-        true
     }
 
     fn create_authentication_artifacts(&self) -> Option<LoginAuthenticationArtifacts> {
@@ -200,13 +177,6 @@ impl<'a> LoginStartHandler<'a> {
             .kick(self.client, Component::text("Invalid login sequence."));
         true
     }
-}
-
-fn already_connected_disconnect_message() -> TextComponent {
-    TextComponent::literal_with_color(
-        ALREADY_CONNECTED_REASON,
-        TextColor::from_named(NamedTextColor::Red),
-    )
 }
 
 pub(crate) fn resume_login_after_plugin_responses(
