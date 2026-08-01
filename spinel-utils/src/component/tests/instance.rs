@@ -1,7 +1,11 @@
 use crate::component::color::{NamedTextColor, TextColor};
 use crate::component::events::{ClickEvent, HoverEntity, HoverEvent, HoverItem};
+use crate::component::minimessage::MiniMessage;
 use crate::component::style::ShadowColor;
 use crate::component::text::TextComponent;
+use crate::component::variant::{
+    ObjectContents, PlayerHeadObjectContents, PlayerHeadProfileProperty, SpriteObjectContents,
+};
 use serde_json::json;
 use spinel_nbt::{Nbt, NbtCompound};
 use uuid::Uuid;
@@ -167,6 +171,7 @@ fn component_serializes_minestom_hover_event_payload_fields() {
             HoverEvent::ShowItem(HoverItem {
                 id: "minecraft:stone".to_owned(),
                 count: 3,
+                components: NbtCompound::new(),
             }),
             json!({"action": "show_item", "id": "minecraft:stone", "count": 3}),
         ),
@@ -195,6 +200,109 @@ fn component_serializes_minestom_hover_event_payload_fields() {
         assert!(value.get("hoverEvent").is_none());
         assert!(value["hover_event"].get("contents").is_none());
     }
+}
+
+#[test]
+fn component_serializes_hover_item_data_components() {
+    let components =
+        NbtCompound::new().put("minecraft:custom_name", Nbt::String("Apple".to_owned()));
+    let component = TextComponent::text("hover")
+        .hover_event(HoverEvent::ShowItem(HoverItem {
+            id: "minecraft:apple".to_owned(),
+            count: 1,
+            components,
+        }))
+        .build();
+    let value = serde_json::to_value(component).unwrap();
+
+    assert_eq!(
+        value["hover_event"]["components"]["minecraft:custom_name"],
+        json!("Apple")
+    );
+}
+
+#[test]
+fn component_serializes_object_sprite_and_player_head_payload_fields() {
+    let sprite_component = TextComponent::object(ObjectContents::Sprite(SpriteObjectContents {
+        atlas: Some("minecraft:gui".to_owned()),
+        sprite: "minecraft:toast/system".to_owned(),
+    }))
+    .fallback(TextComponent::literal("sprite fallback"))
+    .build();
+    let player_head_uuid = Uuid::parse_str("8667ba71-b85a-4004-af54-457a9734eed7").unwrap();
+    let player_head_component =
+        TextComponent::object(ObjectContents::PlayerHead(PlayerHeadObjectContents {
+            name: Some("Steve".to_owned()),
+            id: Some(player_head_uuid),
+            properties: vec![PlayerHeadProfileProperty {
+                name: "textures".to_owned(),
+                value: "texture-data".to_owned(),
+                signature: Some("signature-data".to_owned()),
+            }],
+            texture: Some("minecraft:player_head".to_owned()),
+            hat: false,
+        }))
+        .fallback(TextComponent::literal("head fallback"))
+        .build();
+
+    let sprite_value = serde_json::to_value(sprite_component).unwrap();
+    let player_head_value = serde_json::to_value(player_head_component).unwrap();
+
+    assert_eq!(sprite_value["type"], json!("object"));
+    assert_eq!(sprite_value["atlas"], json!("minecraft:gui"));
+    assert_eq!(sprite_value["sprite"], json!("minecraft:toast/system"));
+    assert_eq!(sprite_value["fallback"]["text"], json!("sprite fallback"));
+    assert_eq!(player_head_value["type"], json!("object"));
+    assert_eq!(player_head_value["player"]["name"], json!("Steve"));
+    assert_eq!(player_head_value["player"]["id"], json!(player_head_uuid));
+    assert_eq!(
+        player_head_value["player"]["properties"][0]["name"],
+        json!("textures")
+    );
+    assert_eq!(
+        player_head_value["player"]["body"],
+        json!("minecraft:player_head")
+    );
+    assert_eq!(player_head_value["hat"], json!(false));
+}
+
+#[test]
+fn minimessage_parses_styles_interactivity_and_object_components() {
+    let component = MiniMessage::mini_message()
+        .deserialize(
+            "<bold><red>Hi</red></bold><click:suggest_command:/test all>click</click><sprite:minecraft:toast/system>",
+        )
+        .unwrap();
+    let value = serde_json::to_value(component).unwrap();
+
+    assert_eq!(value["extra"][0]["text"], json!("Hi"));
+    assert_eq!(value["extra"][0]["color"], json!("red"));
+    assert_eq!(value["extra"][0]["bold"], json!(true));
+    assert_eq!(
+        value["extra"][1]["click_event"]["action"],
+        json!("suggest_command")
+    );
+    assert_eq!(
+        value["extra"][1]["click_event"]["command"],
+        json!("/test all")
+    );
+    assert_eq!(value["extra"][2]["type"], json!("object"));
+    assert_eq!(value["extra"][2]["sprite"], json!("minecraft:toast/system"));
+}
+
+#[test]
+fn minimessage_parses_gradient_as_colored_text_children() {
+    let component = MiniMessage::mini_message()
+        .deserialize("<gradient:#ff0000:#00ff00>abc</gradient>")
+        .unwrap();
+    let value = serde_json::to_value(component).unwrap();
+
+    assert_eq!(value["extra"][0]["text"], json!("a"));
+    assert_eq!(value["extra"][0]["color"], json!("#ff0000"));
+    assert_eq!(value["extra"][1]["text"], json!("b"));
+    assert_eq!(value["extra"][1]["color"], json!("#00ff00"));
+    assert_eq!(value["extra"][2]["text"], json!("c"));
+    assert_eq!(value["extra"][2]["color"], json!("#ff0000"));
 }
 
 #[test]

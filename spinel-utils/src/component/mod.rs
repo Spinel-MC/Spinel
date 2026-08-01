@@ -4,6 +4,7 @@ pub mod color;
 mod component;
 mod decode;
 pub mod events;
+pub mod minimessage;
 pub mod style;
 #[cfg(test)]
 mod tests;

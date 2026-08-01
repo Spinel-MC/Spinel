@@ -2,7 +2,7 @@ use crate::component::color::TextColor;
 use crate::component::events::{ClickEvent, HoverEvent};
 use crate::component::style::{ShadowColor, Style};
 use crate::component::text::TextComponent;
-use crate::component::variant::ComponentType;
+use crate::component::variant::{ComponentType, ObjectContents};
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ComponentBuilder {
@@ -89,6 +89,24 @@ impl ComponentBuilder {
             args.push(argument.into());
         }
         self
+    }
+
+    pub fn fallback(mut self, fallback: impl Into<TextComponent>) -> Self {
+        if let ComponentType::Object {
+            fallback: object_fallback,
+            ..
+        } = &mut self.content
+        {
+            *object_fallback = Some(Box::new(fallback.into()));
+        }
+        self
+    }
+
+    pub fn object(contents: ObjectContents) -> Self {
+        Self::from_content(ComponentType::Object {
+            contents,
+            fallback: None,
+        })
     }
 
     pub fn build(self) -> TextComponent {
