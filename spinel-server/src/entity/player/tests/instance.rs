@@ -72,6 +72,7 @@ use spinel_core::network::clientbound::play::{
     world_event::WorldEventPacket,
 };
 use spinel_core::network::resource_pack::{ResourcePackInfo, ResourcePackStatus};
+use spinel_core::network::serverbound::play::move_player_pos::MovePlayerPosPacket;
 use spinel_macros::fn_event_listener;
 use spinel_network::types::chunk::ChunkData;
 use spinel_network::types::entity_metadata::MetadataValue;
@@ -1400,6 +1401,28 @@ fn server_queues_play_packets_for_player_tick_instead_of_dispatching_immediately
 
     let queued_player = server.world_manager.player_mut_for_client(&client).unwrap();
     assert_eq!(queued_player.get_queued_packet_count(), 1);
+}
+
+#[test]
+fn malformed_play_packets_are_rejected_before_entering_player_queue() {
+    let mut server = MinecraftServer::new();
+    let (mut client, _peer_stream) = test_client_pair();
+    client.state = ConnectionState::Play;
+    let world_uuid = server
+        .world_manager
+        .create_world(spinel_registry::dimension_type::DimensionType::OVERWORLD);
+    let mut player = Player::new(Uuid::nil(), "Player".to_string(), 0, client.addr);
+    player.set_client(&mut client);
+    assert!(
+        server
+            .world_manager
+            .add_entity(world_uuid, Entity::Player(player))
+    );
+
+    assert!(!server.decode_packet(MovePlayerPosPacket::get_id(), &mut client, &[0]));
+
+    let queued_player = server.world_manager.player_mut_for_client(&client).unwrap();
+    assert_eq!(queued_player.get_queued_packet_count(), 0);
 }
 
 #[test]

@@ -219,6 +219,15 @@ impl MinecraftServer {
             .dispatch_packet(server_pointer, packet_id, client, payload)
     }
 
+    pub(crate) fn decode_packet(
+        &mut self,
+        packet_id: i32,
+        client: &mut Client,
+        payload: &[u8],
+    ) -> bool {
+        PacketRouter::decode_packet(self, client, packet_id, payload)
+    }
+
     pub(crate) fn queue_player_packet(
         &mut self,
         packet_id: i32,

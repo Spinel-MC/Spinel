@@ -74,7 +74,9 @@ impl ProtocolWorker {
                 if packet_has_codec
                     && MinecraftServer::packet_should_be_queued(&client, work.packet_id)
                 {
-                    server.queue_player_packet(work.packet_id, &mut client, work.payload);
+                    if server.decode_packet(work.packet_id, &mut client, &work.payload) {
+                        server.queue_player_packet(work.packet_id, &mut client, work.payload);
+                    }
                 } else {
                     server.dispatch_packet(work.packet_id, &mut client, work.payload);
                 }

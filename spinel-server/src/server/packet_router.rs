@@ -34,6 +34,33 @@ impl PacketRouter {
         PacketCodecRegistry::contains(Recipient::Server, state, packet_id)
     }
 
+    pub(crate) fn decode_packet(
+        server: &mut MinecraftServer,
+        client: &mut Client,
+        packet_id: i32,
+        payload: &[u8],
+    ) -> bool {
+        let packet_name = PacketNameRegistry::get_serverbound_packet_name(client.state, packet_id);
+        let Some(packet_codec) =
+            PacketCodecRegistry::codec(Recipient::Server, client.state, packet_id)
+        else {
+            Self::dispatch_packet_error(
+                server,
+                client,
+                packet_id,
+                packet_name,
+                "received an undefined packet id".to_string(),
+            );
+            return false;
+        };
+        if let Err(error) = (packet_codec.decode)(payload) {
+            Self::dispatch_packet_error(server, client, packet_id, packet_name, error.to_string());
+            return false;
+        }
+
+        true
+    }
+
     pub fn dispatch_packet(
         &self,
         server_pointer: *mut MinecraftServer,
@@ -45,20 +72,7 @@ impl PacketRouter {
         client.server_ptr = Some(server_pointer as usize);
         let server = unsafe { &mut *server_pointer };
         let packet_name = PacketNameRegistry::get_serverbound_packet_name(client.state, packet_id);
-        let Some(packet_codec) =
-            PacketCodecRegistry::codec(Recipient::Server, client.state, packet_id)
-        else {
-            self.dispatch_packet_error(
-                server,
-                client,
-                packet_id,
-                packet_name,
-                "received an undefined packet id".to_string(),
-            );
-            return false;
-        };
-        if let Err(error) = (packet_codec.decode)(&payload) {
-            self.dispatch_packet_error(server, client, packet_id, packet_name, error.to_string());
+        if !Self::decode_packet(server, client, packet_id, &payload) {
             return false;
         }
 
@@ -125,7 +139,6 @@ impl PacketRouter {
     }
 
     fn dispatch_packet_error(
-        &self,
         server: &mut MinecraftServer,
         client: &mut Client,
         packet_id: i32,
