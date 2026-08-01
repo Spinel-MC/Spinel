@@ -930,12 +930,18 @@ impl WorldManager {
             .collect()
     }
 
-    pub(crate) fn get_online_player_by_username(&self, username: &str) -> Option<&Player> {
+    pub(crate) fn online_player_by_uuid_from_another_connection(
+        &self,
+        player_uuid: Uuid,
+        client_address: SocketAddr,
+    ) -> Option<&Player> {
         self.worlds
             .iter()
             .flat_map(World::players)
-            .filter(|player| player.has_entered_world() && player.is_online())
-            .find(|player| player.get_username().eq_ignore_ascii_case(username))
+            .filter(|player| player.get_uuid() == player_uuid)
+            .filter(|player| player.get_address() != client_address)
+            .filter(|player| player.has_entered_world())
+            .find(|player| player.is_online())
     }
 
     pub(crate) fn send_chat_message_to_recipients(
