@@ -1,3 +1,4 @@
+use crate::entity::{Entity, Player};
 use crate::events::login::PreLoginEvent;
 use crate::network::client::instance::Client;
 use crate::network::client::metadata::LoginMetadata;
@@ -10,6 +11,8 @@ use spinel_core::network::serverbound::login::login_start::LoginStartPacket;
 use spinel_macros::event_listener;
 use spinel_network::types::game_profile::GameProfile;
 use spinel_network::{ConnectionState, DataType, PacketDecoder, VarIntWrapper};
+use spinel_registry::dimension_type::DimensionType;
+use spinel_utils::component::color::{NamedTextColor, TextColor};
 use std::io::Cursor;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use uuid::Uuid;
@@ -58,6 +61,51 @@ fn login_start_sends_encryption_request_when_server_auth_is_online() {
     assert_eq!(
         first_clientbound_packet_id(&mut peer_stream),
         EncryptionRequestPacket::get_id()
+    );
+}
+
+#[test]
+fn online_login_start_rejects_same_name_player_case_insensitively() {
+    let (mut client, mut peer_stream) = connected_login_client();
+    let mut server = MinecraftServer::init(online_auth());
+    let (_existing_client, _existing_peer_stream) = add_online_player(&mut server, "Player");
+    let login_start_packet = LoginStartPacket {
+        name: "player".to_owned(),
+        uuid: Uuid::from_u128(0x22222222_3333_4444_5555_666666666666),
+    };
+
+    assert!(on_login_start(&mut client, login_start_packet, &mut server));
+
+    let packet_frame = first_clientbound_packet_frame(&mut peer_stream);
+    let mut packet_cursor = Cursor::new(packet_frame);
+    let packet_id = VarIntWrapper::decode(&mut packet_cursor).unwrap().0;
+    let disconnect_packet = LoginDisconnectPacket::decode(&mut packet_cursor).unwrap();
+    assert_eq!(packet_id, LoginDisconnectPacket::get_id());
+    assert_eq!(
+        disconnect_packet.reason.to_plain_string(),
+        "You are already on this server"
+    );
+    assert_eq!(
+        disconnect_packet.reason.style.color,
+        Some(TextColor::from_named(NamedTextColor::Red))
+    );
+}
+
+#[test]
+fn offline_login_start_allows_same_name_player() {
+    let (mut client, mut peer_stream) = connected_login_client();
+    let mut server = MinecraftServer::init(Auth::Offline);
+    let (_existing_client, _existing_peer_stream) = add_online_player(&mut server, "Player");
+    let login_start_packet = LoginStartPacket {
+        name: "player".to_owned(),
+        uuid: Uuid::from_u128(0x22222222_3333_4444_5555_666666666666),
+    };
+
+    assert!(on_login_start(&mut client, login_start_packet, &mut server));
+
+    assert_eq!(
+        first_clientbound_packet_id(&mut peer_stream),
+        SetCompressionPacket::get_id()
     );
 }
 
@@ -138,6 +186,19 @@ fn login_start_packet() -> LoginStartPacket {
         name: "Player".to_owned(),
         uuid: Uuid::from_u128(0x11111111_2222_3333_4444_555555555555),
     }
+}
+
+fn add_online_player(server: &mut MinecraftServer, username: &str) -> (Client, TcpStream) {
+    let (mut client, peer_stream) = connected_login_client();
+    client.state = ConnectionState::Play;
+    let world_uuid = server.world_manager.create_world(DimensionType::OVERWORLD);
+    let mut player = Player::new(Uuid::new_v4(), username.to_owned(), 0, client.addr);
+    player.set_client(&mut client);
+    player.mark_entered_world();
+    server
+        .world_manager
+        .add_entity(world_uuid, Entity::Player(player));
+    (client, peer_stream)
 }
 
 fn first_clientbound_packet_id(peer_stream: &mut TcpStream) -> i32 {
