@@ -313,6 +313,19 @@ fn minimessage_parses_styles_interactivity_and_object_components() {
 }
 
 #[test]
+fn minimessage_parses_escaped_open_bracket_before_color_tag() {
+    let component = MiniMessage::mini_message()
+        .deserialize("<<gold>example</gold>>")
+        .unwrap();
+    let value = serde_json::to_value(component).unwrap();
+
+    assert_eq!(value["extra"][0]["text"], json!("<"));
+    assert_eq!(value["extra"][1]["text"], json!("example"));
+    assert_eq!(value["extra"][1]["color"], json!("gold"));
+    assert_eq!(value["extra"][2]["text"], json!(">"));
+}
+
+#[test]
 fn minimessage_parses_gradient_as_colored_text_children() {
     let component = MiniMessage::mini_message()
         .deserialize("<gradient:#ff0000:#00ff00>abc</gradient>")

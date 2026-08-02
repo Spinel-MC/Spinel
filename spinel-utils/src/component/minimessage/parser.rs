@@ -108,6 +108,11 @@ fn parse_component_children(
             push_next_character(input, cursor, &mut literal_text);
             continue;
         }
+        if input[*cursor..].starts_with("<<") {
+            literal_text.push('<');
+            *cursor += 1;
+            continue;
+        }
         let tag_start = *cursor;
         let Some(tag_end) = find_tag_end(input, tag_start) else {
             literal_text.push_str(&input[tag_start..]);
