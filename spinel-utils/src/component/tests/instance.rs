@@ -263,14 +263,35 @@ fn component_serializes_object_sprite_and_player_head_payload_fields() {
         player_head_value["player"]["body"],
         json!("minecraft:player_head")
     );
+    assert!(player_head_value["player"].get("missing").is_none());
     assert_eq!(player_head_value["hat"], json!(false));
+}
+
+#[test]
+fn component_serializes_player_head_without_null_profile_fields() {
+    let player_head_component =
+        TextComponent::object(ObjectContents::PlayerHead(PlayerHeadObjectContents {
+            name: Some("Steve".to_owned()),
+            id: None,
+            properties: Vec::new(),
+            texture: None,
+            hat: true,
+        }))
+        .build();
+    let player_head_value = serde_json::to_value(player_head_component).unwrap();
+
+    assert_eq!(player_head_value["player"]["name"], json!("Steve"));
+    assert!(player_head_value["player"].get("id").is_none());
+    assert!(player_head_value["player"].get("properties").is_none());
+    assert!(player_head_value["player"].get("body").is_none());
+    assert!(player_head_value.get("hat").is_none());
 }
 
 #[test]
 fn minimessage_parses_styles_interactivity_and_object_components() {
     let component = MiniMessage::mini_message()
         .deserialize(
-            "<bold><red>Hi</red></bold><click:suggest_command:/test all>click</click><sprite:minecraft:toast/system>",
+            "<bold><red>Hi</red></bold><click:suggest_command:/test all>click</click><sprite:minecraft:blocks:minecraft:item/apple>",
         )
         .unwrap();
     let value = serde_json::to_value(component).unwrap();
@@ -287,7 +308,8 @@ fn minimessage_parses_styles_interactivity_and_object_components() {
         json!("/test all")
     );
     assert_eq!(value["extra"][2]["type"], json!("object"));
-    assert_eq!(value["extra"][2]["sprite"], json!("minecraft:toast/system"));
+    assert_eq!(value["extra"][2]["atlas"], json!("minecraft:blocks"));
+    assert_eq!(value["extra"][2]["sprite"], json!("minecraft:item/apple"));
 }
 
 #[test]
@@ -300,9 +322,9 @@ fn minimessage_parses_gradient_as_colored_text_children() {
     assert_eq!(value["extra"][0]["text"], json!("a"));
     assert_eq!(value["extra"][0]["color"], json!("#ff0000"));
     assert_eq!(value["extra"][1]["text"], json!("b"));
-    assert_eq!(value["extra"][1]["color"], json!("#00ff00"));
+    assert_eq!(value["extra"][1]["color"], json!("#808000"));
     assert_eq!(value["extra"][2]["text"], json!("c"));
-    assert_eq!(value["extra"][2]["color"], json!("#ff0000"));
+    assert_eq!(value["extra"][2]["color"], json!("#00ff00"));
 }
 
 #[test]

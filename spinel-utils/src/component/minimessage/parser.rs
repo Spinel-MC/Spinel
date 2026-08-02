@@ -3,8 +3,7 @@ use crate::component::events::{ClickEvent, HoverEntity, HoverEvent, HoverItem};
 use crate::component::style::Style;
 use crate::component::text::TextComponent;
 use crate::component::variant::{
-    ComponentType, NbtSource, ObjectContents, PlayerHeadObjectContents, PlayerHeadProfileProperty,
-    SpriteObjectContents,
+    ComponentType, NbtSource, ObjectContents, PlayerHeadObjectContents, SpriteObjectContents,
 };
 use std::error::Error;
 use std::fmt::{Display, Formatter};
@@ -29,7 +28,7 @@ enum ParsedTag {
     Style(Style),
     Reset,
     Component(TextComponent),
-    Gradient(Vec<TextColor>),
+    Gradient { colors: Vec<TextColor>, phase: f64 },
     Rainbow,
     Transition(Vec<TextColor>, f32),
     Pride(Vec<TextColor>),
@@ -171,9 +170,9 @@ fn apply_parsed_tag(
             let nested_children = parse_component_children(input, cursor, Some(&name), is_strict)?;
             children.extend(apply_style_to_children(nested_children, style));
         }
-        ParsedTag::Gradient(colors) => {
+        ParsedTag::Gradient { colors, phase } => {
             let nested_children = parse_component_children(input, cursor, Some(&name), is_strict)?;
-            children.extend(apply_color_sequence_to_plain_text(nested_children, colors));
+            children.extend(apply_gradient_to_plain_text(nested_children, colors, phase));
         }
         ParsedTag::Rainbow => {
             let nested_children = parse_component_children(input, cursor, Some(&name), is_strict)?;
@@ -228,7 +227,7 @@ fn parse_open_tag(name: &str, arguments: &[String]) -> Result<ParsedTag, MiniMes
         "nbt" | "data" => parse_nbt_tag(arguments),
         "sprite" => parse_sprite_tag(arguments),
         "head" => parse_head_tag(arguments),
-        "gradient" => parse_color_arguments(name, arguments).map(ParsedTag::Gradient),
+        "gradient" => parse_gradient_tag(arguments),
         "rainbow" => Ok(ParsedTag::Rainbow),
         "transition" => parse_transition_tag(arguments),
         "pride" => parse_pride_tag(arguments),
@@ -455,10 +454,16 @@ fn parse_nbt_tag(arguments: &[String]) -> Result<ParsedTag, MiniMessageError> {
 }
 
 fn parse_sprite_tag(arguments: &[String]) -> Result<ParsedTag, MiniMessageError> {
-    let sprite = namespaced_argument("sprite", arguments, 0)?;
-    let atlas_index = namespaced_argument_width(arguments, 0);
+    let first_key = namespaced_argument("sprite", arguments, 0)?;
+    let sprite_index = namespaced_argument_width(arguments, 0);
+    let has_explicit_atlas = sprite_index < arguments.len();
+    let sprite = if has_explicit_atlas {
+        namespaced_argument("sprite", arguments, sprite_index)?
+    } else {
+        first_key.clone()
+    };
     let contents = ObjectContents::Sprite(SpriteObjectContents {
-        atlas: arguments.get(atlas_index).cloned(),
+        atlas: has_explicit_atlas.then_some(first_key),
         sprite,
     });
     Ok(ParsedTag::Component(
@@ -467,26 +472,109 @@ fn parse_sprite_tag(arguments: &[String]) -> Result<ParsedTag, MiniMessageError>
 }
 
 fn parse_head_tag(arguments: &[String]) -> Result<ParsedTag, MiniMessageError> {
-    let head_input = required_argument("head", arguments, 0)?;
+    if arguments.len() > 2 {
+        return Err(MiniMessageError::new("head accepts at most two arguments"));
+    }
+    let Some(head_input) = arguments.first() else {
+        return Ok(ParsedTag::Component(
+            TextComponent::object(ObjectContents::PlayerHead(empty_player_head())).build(),
+        ));
+    };
+    let hat = parse_head_hat(arguments.get(1))?;
+    if let Some(input_hat) = parse_bool_argument(head_input) {
+        let mut contents = empty_player_head();
+        contents.hat = input_hat;
+        return Ok(ParsedTag::Component(
+            TextComponent::object(ObjectContents::PlayerHead(contents)).build(),
+        ));
+    }
+    let id = Uuid::parse_str(head_input).ok();
+    let texture = id
+        .is_none()
+        .then(|| parse_head_texture(head_input))
+        .flatten();
+    let name = if id.is_none() && texture.is_none() {
+        Some(parse_head_name(head_input)?)
+    } else {
+        None
+    };
     let contents = ObjectContents::PlayerHead(PlayerHeadObjectContents {
-        name: Some(head_input),
-        id: arguments.get(1).and_then(|id| Uuid::parse_str(id).ok()),
-        properties: parse_head_properties(arguments.get(2)),
-        texture: arguments.get(3).cloned(),
-        hat: arguments.get(4).is_none_or(|hat| hat != "false"),
+        name,
+        id,
+        properties: Vec::new(),
+        texture,
+        hat,
     });
     Ok(ParsedTag::Component(
         TextComponent::object(contents).build(),
     ))
 }
 
-fn parse_head_properties(value: Option<&String>) -> Vec<PlayerHeadProfileProperty> {
-    value.map_or_else(Vec::new, |property_value| {
-        vec![PlayerHeadProfileProperty {
-            name: "textures".to_owned(),
-            value: property_value.clone(),
-            signature: None,
-        }]
+fn empty_player_head() -> PlayerHeadObjectContents {
+    PlayerHeadObjectContents {
+        name: None,
+        id: None,
+        properties: Vec::new(),
+        texture: None,
+        hat: true,
+    }
+}
+
+fn parse_head_hat(argument: Option<&String>) -> Result<bool, MiniMessageError> {
+    argument.map_or(Ok(true), |value| {
+        parse_bool_argument(value).ok_or_else(|| {
+            MiniMessageError::new(format!("head hat argument must be true or false: {value}"))
+        })
+    })
+}
+
+fn parse_bool_argument(argument: &str) -> Option<bool> {
+    match normalized_tag_name(argument).as_str() {
+        "true" => Some(true),
+        "false" => Some(false),
+        _ => None,
+    }
+}
+
+fn parse_head_texture(argument: &str) -> Option<String> {
+    argument.contains('/').then(|| argument.to_owned())
+}
+
+fn parse_head_name(argument: &str) -> Result<String, MiniMessageError> {
+    let is_valid_player_head_name = !argument.is_empty()
+        && argument.len() <= 16
+        && argument
+            .chars()
+            .all(|character| character.is_ascii_alphanumeric() || character == '_');
+    if is_valid_player_head_name {
+        return Ok(argument.to_owned());
+    }
+    Err(MiniMessageError::new(format!(
+        "invalid player head name: {argument}"
+    )))
+}
+
+fn parse_gradient_tag(arguments: &[String]) -> Result<ParsedTag, MiniMessageError> {
+    let phase = arguments
+        .last()
+        .and_then(|argument| argument.parse::<f64>().ok())
+        .unwrap_or(0.0);
+    if !(-1.0..=1.0).contains(&phase) {
+        return Err(MiniMessageError::new(format!(
+            "gradient phase must be between -1 and 1: {phase}"
+        )));
+    }
+    let color_arguments = if arguments
+        .last()
+        .is_some_and(|argument| argument.parse::<f64>().is_ok())
+    {
+        &arguments[..arguments.len().saturating_sub(1)]
+    } else {
+        arguments
+    };
+    Ok(ParsedTag::Gradient {
+        colors: parse_color_arguments("gradient", color_arguments)?,
+        phase,
     })
 }
 
@@ -636,10 +724,7 @@ fn apply_color_sequence_to_plain_text(
     children: Vec<TextComponent>,
     colors: Vec<TextColor>,
 ) -> Vec<TextComponent> {
-    let plain_text = children
-        .iter()
-        .map(TextComponent::to_plain_string)
-        .collect::<String>();
+    let plain_text = plain_text_from_children(&children);
     plain_text
         .chars()
         .enumerate()
@@ -649,6 +734,79 @@ fn apply_color_sequence_to_plain_text(
                 .build()
         })
         .collect()
+}
+
+fn apply_gradient_to_plain_text(
+    children: Vec<TextComponent>,
+    mut colors: Vec<TextColor>,
+    phase: f64,
+) -> Vec<TextComponent> {
+    if phase < 0.0 {
+        colors.reverse();
+    }
+    let normalized_phase = if phase < 0.0 { 1.0 + phase } else { phase };
+    let plain_text = plain_text_from_children(&children);
+    let character_count = plain_text.chars().count();
+    plain_text
+        .chars()
+        .enumerate()
+        .map(|(character_index, character)| {
+            TextComponent::text(character.to_string())
+                .color(gradient_color_at(
+                    &colors,
+                    character_index,
+                    character_count,
+                    normalized_phase,
+                ))
+                .build()
+        })
+        .collect()
+}
+
+fn plain_text_from_children(children: &[TextComponent]) -> String {
+    let plain_text = children
+        .iter()
+        .map(TextComponent::to_plain_string)
+        .collect::<String>();
+    plain_text
+}
+
+fn gradient_color_at(
+    colors: &[TextColor],
+    character_index: usize,
+    character_count: usize,
+    phase: f64,
+) -> TextColor {
+    let color_count = colors.len();
+    let multiplier = if character_count == 1 {
+        0.0
+    } else {
+        (color_count - 1) as f64 / (character_count - 1) as f64
+    };
+    let color_phase = phase * (color_count - 1) as f64;
+    let position = character_index as f64 * multiplier + color_phase;
+    let low_index = position.floor() as usize % color_count;
+    let high_index = position.ceil() as usize % color_count;
+    let interpolation = position - position.floor();
+    interpolate_text_color(interpolation, &colors[low_index], &colors[high_index])
+}
+
+fn interpolate_text_color(interpolation: f64, lower: &TextColor, upper: &TextColor) -> TextColor {
+    let Some(lower_rgb) = lower.to_rgb() else {
+        return lower.clone();
+    };
+    let Some(upper_rgb) = upper.to_rgb() else {
+        return upper.clone();
+    };
+    let red = interpolate_color_channel(interpolation, lower_rgb.get_red(), upper_rgb.get_red());
+    let green =
+        interpolate_color_channel(interpolation, lower_rgb.get_green(), upper_rgb.get_green());
+    let blue = interpolate_color_channel(interpolation, lower_rgb.get_blue(), upper_rgb.get_blue());
+    TextColor::from_hex(format!("#{red:02x}{green:02x}{blue:02x}"))
+}
+
+fn interpolate_color_channel(interpolation: f64, lower: u8, upper: u8) -> u8 {
+    (lower as f64 + interpolation.clamp(0.0, 1.0) * (upper as f64 - lower as f64)).round() as u8
 }
 
 fn apply_transition_to_plain_text(
