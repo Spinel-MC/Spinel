@@ -291,7 +291,7 @@ fn component_serializes_player_head_without_null_profile_fields() {
 fn minimessage_parses_styles_interactivity_and_object_components() {
     let component = MiniMessage::mini_message()
         .deserialize(
-            "<bold><red>Hi</red></bold><click:suggest_command:/test all>click</click><sprite:minecraft:blocks:minecraft:item/apple>",
+            "<bold><red>Hi</red></bold><click:suggest_command:/test all>click</click><sprite:minecraft:items:minecraft:item/apple>",
         )
         .unwrap();
     let value = serde_json::to_value(component).unwrap();
@@ -308,7 +308,7 @@ fn minimessage_parses_styles_interactivity_and_object_components() {
         json!("/test all")
     );
     assert_eq!(value["extra"][2]["type"], json!("object"));
-    assert_eq!(value["extra"][2]["atlas"], json!("minecraft:blocks"));
+    assert_eq!(value["extra"][2]["atlas"], json!("minecraft:items"));
     assert_eq!(value["extra"][2]["sprite"], json!("minecraft:item/apple"));
 }
 
