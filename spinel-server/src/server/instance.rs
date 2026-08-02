@@ -35,7 +35,6 @@ pub struct MinecraftServer {
     pub current_tick: u64,
     auth: Auth,
     pub is_ticking: Arc<AtomicBool>,
-    restart_requested: AtomicBool,
     stop_requested: AtomicBool,
     pub enforce_entity_interaction_range: bool,
     scheduler: Scheduler,
@@ -64,7 +63,6 @@ impl MinecraftServer {
             current_tick: 0,
             auth,
             is_ticking: Arc::new(AtomicBool::new(false)),
-            restart_requested: AtomicBool::new(false),
             stop_requested: AtomicBool::new(false),
             enforce_entity_interaction_range: true,
             scheduler: Scheduler::new(),
@@ -143,29 +141,11 @@ impl MinecraftServer {
         self.stop_requested.load(Ordering::SeqCst)
     }
 
-    pub fn restart(&mut self) {
-        self.restart_requested.store(true, Ordering::SeqCst);
-        self.stop();
-    }
-
-    pub fn restart_after_current_tick(&mut self) {
-        self.restart_requested.store(true, Ordering::SeqCst);
-        self.stop_after_current_tick();
-    }
-
     pub(crate) fn process_lifecycle_request(&mut self) {
         if !self.stop_requested.swap(false, Ordering::SeqCst) {
             return;
         }
         self.stop();
-    }
-
-    pub fn restart_was_requested(&self) -> bool {
-        self.restart_requested.load(Ordering::SeqCst)
-    }
-
-    pub(crate) fn clear_restart_request(&mut self) {
-        self.restart_requested.store(false, Ordering::SeqCst);
     }
 
     pub fn on_startup(&mut self, bind_address: impl Into<String>, port: u16) -> bool {

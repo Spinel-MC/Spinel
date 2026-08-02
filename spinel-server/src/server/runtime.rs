@@ -20,13 +20,7 @@ pub(crate) enum TickWaitAction {
 impl MinecraftServer {
     pub async fn start(self, address: &str, port: u16) {
         let server_arc = Arc::new(Mutex::new(self));
-        loop {
-            Self::clear_shared_restart_request(&server_arc);
-            Self::start_shared(server_arc.clone(), address, port).await;
-            if !Self::shared_restart_was_requested(&server_arc) {
-                return;
-            }
-        }
+        Self::start_shared(server_arc, address, port).await;
     }
 
     pub(crate) async fn start_shared(server_arc: Arc<Mutex<Self>>, address: &str, port: u16) {
@@ -90,19 +84,6 @@ impl MinecraftServer {
             }
             server.on_signal(ServerSignal::CtrlC);
         })
-    }
-
-    fn clear_shared_restart_request(server_arc: &Arc<Mutex<Self>>) {
-        if let Ok(mut server) = server_arc.lock() {
-            server.clear_restart_request();
-        }
-    }
-
-    fn shared_restart_was_requested(server_arc: &Arc<Mutex<Self>>) -> bool {
-        server_arc
-            .lock()
-            .map(|server| server.restart_was_requested())
-            .unwrap_or(false)
     }
 
     fn run(server_arc: Arc<Mutex<Self>>) {
