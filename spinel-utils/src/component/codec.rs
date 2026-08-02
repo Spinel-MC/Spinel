@@ -11,6 +11,9 @@ impl Serialize for TextComponent {
     where
         S: Serializer,
     {
+        if let Some(text) = text_shorthand(self) {
+            return serializer.serialize_str(text);
+        }
         let mut fields = component_fields(self);
         merge_style(&mut fields, &self.style);
         if !self.extra.is_empty() {
@@ -21,6 +24,17 @@ impl Serialize for TextComponent {
             map.serialize_entry(&key, &value)?;
         }
         map.end()
+    }
+}
+
+fn text_shorthand(component: &TextComponent) -> Option<&str> {
+    if !component.extra.is_empty() || component.style != crate::component::style::Style::empty() {
+        return None;
+    }
+    match &component.content {
+        ComponentType::Empty => Some(""),
+        ComponentType::Text(text) => Some(text),
+        _ => None,
     }
 }
 

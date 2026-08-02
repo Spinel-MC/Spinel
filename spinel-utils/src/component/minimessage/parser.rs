@@ -108,7 +108,7 @@ fn parse_component_children(
             push_next_character(input, cursor, &mut literal_text);
             continue;
         }
-        if input[*cursor..].starts_with("<<") {
+        if open_bracket_is_literal(input, *cursor) {
             literal_text.push('<');
             *cursor += 1;
             continue;
@@ -158,6 +158,13 @@ fn parse_component_children(
     }
     push_literal_child(&mut children, &mut literal_text);
     Ok(children)
+}
+
+fn open_bracket_is_literal(input: &str, cursor: usize) -> bool {
+    input[cursor..]
+        .chars()
+        .nth(1)
+        .is_some_and(|character| character == '<' || character.is_whitespace())
 }
 
 fn apply_parsed_tag(
@@ -841,9 +848,28 @@ fn rainbow_colors() -> Vec<TextColor> {
 }
 
 fn component_from_children(children: Vec<TextComponent>) -> TextComponent {
+    let mut children = children.into_iter();
+    let Some(mut first_child) = children.next() else {
+        return TextComponent::literal("");
+    };
+    let remaining_children = children.collect::<Vec<_>>();
+    if remaining_children.is_empty() {
+        return first_child;
+    }
+    if child_can_own_root_component(&first_child) {
+        first_child.extra = remaining_children;
+        return first_child;
+    }
     let mut component = TextComponent::empty();
-    component.extra = children;
+    component.extra.push(first_child);
+    component.extra.extend(remaining_children);
     component
+}
+
+fn child_can_own_root_component(component: &TextComponent) -> bool {
+    matches!(component.content, ComponentType::Text(_))
+        && component.style == Style::empty()
+        && component.extra.is_empty()
 }
 
 fn push_literal_child(children: &mut Vec<TextComponent>, literal_text: &mut String) {

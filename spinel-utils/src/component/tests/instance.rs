@@ -37,7 +37,7 @@ fn component_serializes_rich_json() {
     assert_eq!(value["click_event"]["action"], json!("run_command"));
     assert_eq!(value["click_event"]["command"], json!("/help"));
     assert_eq!(value["hover_event"]["action"], json!("show_text"));
-    assert_eq!(value["hover_event"]["value"]["text"], json!("hover"));
+    assert_eq!(value["hover_event"]["value"], json!("hover"));
     assert_eq!(value["insertion"], json!("inserted"));
     assert_eq!(value["extra"][0]["keybind"], json!("key.jump"));
 }
@@ -165,7 +165,7 @@ fn component_serializes_minestom_hover_event_payload_fields() {
     let hover_events = [
         (
             HoverEvent::ShowText(Box::new(TextComponent::literal("hover"))),
-            json!({"action": "show_text", "value": {"text": "hover"}}),
+            json!({"action": "show_text", "value": "hover"}),
         ),
         (
             HoverEvent::ShowItem(HoverItem {
@@ -185,7 +185,7 @@ fn component_serializes_minestom_hover_event_payload_fields() {
                 "action": "show_entity",
                 "id": "minecraft:zombie",
                 "uuid": "5ca89bac-bca8-413b-a136-fd8fa88a6ab0",
-                "name": {"text": "Zombie"}
+                "name": "Zombie"
             }),
         ),
     ];
@@ -251,7 +251,7 @@ fn component_serializes_object_sprite_and_player_head_payload_fields() {
     assert_eq!(sprite_value["type"], json!("object"));
     assert_eq!(sprite_value["atlas"], json!("minecraft:gui"));
     assert_eq!(sprite_value["sprite"], json!("minecraft:toast/system"));
-    assert_eq!(sprite_value["fallback"]["text"], json!("sprite fallback"));
+    assert_eq!(sprite_value["fallback"], json!("sprite fallback"));
     assert_eq!(player_head_value["type"], json!("object"));
     assert_eq!(player_head_value["player"]["name"], json!("Steve"));
     assert_eq!(player_head_value["player"]["id"], json!(player_head_uuid));
@@ -319,10 +319,45 @@ fn minimessage_parses_escaped_open_bracket_before_color_tag() {
         .unwrap();
     let value = serde_json::to_value(component).unwrap();
 
-    assert_eq!(value["extra"][0]["text"], json!("<"));
-    assert_eq!(value["extra"][1]["text"], json!("example"));
-    assert_eq!(value["extra"][1]["color"], json!("gold"));
-    assert_eq!(value["extra"][2]["text"], json!(">"));
+    assert_eq!(
+        value,
+        json!({"extra": [{"color": "gold", "text": "example"}, ">"], "text": "<"})
+    );
+}
+
+#[test]
+fn minimessage_matches_adventure_json_root_shape() {
+    let cases = [
+        (
+            "< <gold>test</gold> >",
+            json!({"extra": [{"color": "gold", "text": "test"}, " >"], "text": "< "}),
+        ),
+        (
+            "<gold>test</gold>",
+            json!({"color": "gold", "text": "test"}),
+        ),
+        (
+            "plain<gold>test</gold>",
+            json!({"extra": [{"color": "gold", "text": "test"}], "text": "plain"}),
+        ),
+        (
+            "<gold>test</gold>plain",
+            json!({"extra": [{"color": "gold", "text": "test"}, "plain"], "text": ""}),
+        ),
+        (
+            "a<red>b</red>c",
+            json!({"extra": [{"color": "red", "text": "b"}, "c"], "text": "a"}),
+        ),
+        ("plain", json!("plain")),
+        ("", json!("")),
+    ];
+
+    for (input, expected) in cases {
+        let component = MiniMessage::mini_message().deserialize(input).unwrap();
+        let value = serde_json::to_value(component).unwrap();
+
+        assert_eq!(value, expected);
+    }
 }
 
 #[test]
