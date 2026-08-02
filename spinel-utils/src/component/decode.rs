@@ -23,6 +23,7 @@ fn component_from_value(value: Value) -> Result<TextComponent, String> {
     };
     let content = parse_content(&mut object)?;
     let extra = take_components(&mut object, "extra")?.unwrap_or_default();
+    object.remove("type");
     let style = serde_json::from_value(Value::Object(object)).map_err(|error| error.to_string())?;
     Ok(TextComponent {
         content,

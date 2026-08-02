@@ -70,7 +70,6 @@ fn component_preserves_unmodeled_fields_through_json_and_nbt() {
     let json_value = serde_json::to_value(component.clone()).unwrap();
     let nbt_value = spinel_nbt::nbt_to_json(Nbt::Compound(component.to_nbt_compound()));
 
-    assert_eq!(json_value["type"], json!("text"));
     assert_eq!(json_value["future_style"]["enabled"], json!(true));
     assert_eq!(nbt_value["type"], json!("text"));
     assert_eq!(nbt_value["future_style"]["enabled"], json!(true));
@@ -401,6 +400,26 @@ fn component_serializes_to_nbt_without_runtime_todos() {
         Some(&Nbt::String("chat.type.text".to_owned()))
     );
     assert!(matches!(nbt.get("extra"), Some(Nbt::List(_))));
+}
+
+#[test]
+fn component_serializes_plain_text_to_nbt_text_compound() {
+    let component = TextComponent::literal("hello");
+    let nbt = component.to_nbt_compound();
+
+    assert_eq!(nbt.get("text"), Some(&Nbt::String("hello".to_owned())));
+}
+
+#[test]
+fn component_serializes_text_children_to_nbt_compound_list() {
+    let component = MiniMessage::mini_message()
+        .deserialize("< <gold>test</gold> >")
+        .unwrap();
+    let nbt = component.to_nbt_compound();
+
+    assert!(
+        matches!(nbt.get("extra"), Some(Nbt::List(children)) if children.iter().all(|child| matches!(child, Nbt::Compound(_))))
+    );
 }
 
 #[test]
