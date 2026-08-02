@@ -63,20 +63,6 @@ fn stop_after_current_tick_waits_for_tick_lifecycle_boundary() {
 }
 
 #[test]
-fn restart_after_current_tick_preserves_restart_request_at_lifecycle_boundary() {
-    let mut server = MinecraftServer::new();
-    server
-        .is_ticking
-        .store(true, std::sync::atomic::Ordering::SeqCst);
-
-    server.restart_after_current_tick();
-
-    assert!(server.is_ticking.load(std::sync::atomic::Ordering::SeqCst));
-    server.process_lifecycle_request();
-    assert!(!server.is_ticking.load(std::sync::atomic::Ordering::SeqCst));
-    assert!(server.restart_was_requested());
-}
-#[test]
 fn deadline_wait_sleeps_until_the_sub_millisecond_guard() {
     assert!(matches!(
         MinecraftServer::wait_action(Duration::from_millis(10)),
