@@ -104,15 +104,20 @@ fn insert_player_head_contents(
     fields: &mut serde_json::Map<String, Value>,
     player_head: &PlayerHeadObjectContents,
 ) {
-    fields.insert(
-        "player".to_owned(),
-        json!({
-            "name": player_head.name,
-            "id": player_head.id,
-            "properties": player_head.properties,
-            "body": player_head.texture,
-        }),
-    );
+    let mut profile_fields = serde_json::Map::new();
+    if let Some(name) = &player_head.name {
+        profile_fields.insert("name".to_owned(), json!(name));
+    }
+    if let Some(id) = &player_head.id {
+        profile_fields.insert("id".to_owned(), json!(id));
+    }
+    if !player_head.properties.is_empty() {
+        profile_fields.insert("properties".to_owned(), json!(player_head.properties));
+    }
+    if let Some(texture) = &player_head.texture {
+        profile_fields.insert("body".to_owned(), json!(texture));
+    }
+    fields.insert("player".to_owned(), Value::Object(profile_fields));
     if !player_head.hat {
         fields.insert("hat".to_owned(), json!(false));
     }

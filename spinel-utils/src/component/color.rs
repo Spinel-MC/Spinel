@@ -37,6 +37,13 @@ impl TextColor {
         };
         Some(format!("\x1b[38;2;{};{};{}m", rgb.red, rgb.green, rgb.blue))
     }
+
+    pub fn to_rgb(&self) -> Option<TextRgb> {
+        match self {
+            TextColor::Named(named) => Some(named.to_rgb()),
+            TextColor::Hex(hex) => TextRgb::from_hex(hex),
+        }
+    }
 }
 
 impl TextRgb {
@@ -54,6 +61,18 @@ impl TextRgb {
         let green = u8::from_str_radix(&normalized_hex[2..4], 16).ok()?;
         let blue = u8::from_str_radix(&normalized_hex[4..6], 16).ok()?;
         Some(Self::new(red, green, blue))
+    }
+
+    pub const fn get_red(self) -> u8 {
+        self.red
+    }
+
+    pub const fn get_green(self) -> u8 {
+        self.green
+    }
+
+    pub const fn get_blue(self) -> u8 {
+        self.blue
     }
 }
 
