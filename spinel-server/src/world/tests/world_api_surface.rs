@@ -2464,9 +2464,9 @@ impl BlockPlacementRule for ReplaceOnPlaceRule {
         self.source_block
     }
 
-    fn block_place(&self, placement: BlockPlacementState) -> Option<Block> {
+    fn block_place(&self, placement: BlockPlacementState) -> Option<crate::world::BlockState> {
         assert_eq!(placement.block(), self.source_block);
-        Some(self.placed_block)
+        Some(self.placed_block.default_state())
     }
 }
 
@@ -2475,8 +2475,8 @@ impl BlockPlacementRule for SelfReplaceableRule {
         self.source_block
     }
 
-    fn block_place(&self, placement: BlockPlacementState) -> Option<Block> {
-        Some(placement.block())
+    fn block_place(&self, placement: BlockPlacementState) -> Option<crate::world::BlockState> {
+        Some(placement.block_state())
     }
 
     fn is_self_replaceable(&self, replacement: BlockReplacement) -> bool {
@@ -2493,13 +2493,13 @@ impl BlockPlacementRule for NeighborUpdateRule {
         self.source_block
     }
 
-    fn block_place(&self, placement: BlockPlacementState) -> Option<Block> {
-        Some(placement.block())
+    fn block_place(&self, placement: BlockPlacementState) -> Option<crate::world::BlockState> {
+        Some(placement.block_state())
     }
 
-    fn block_update(&self, update: BlockUpdateState) -> Block {
+    fn block_update(&self, update: BlockUpdateState) -> crate::world::BlockState {
         assert_eq!(update.current_block(), self.source_block);
-        self.updated_block
+        self.updated_block.default_state()
     }
 
     fn max_update_distance(&self) -> i32 {
