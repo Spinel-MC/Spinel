@@ -433,19 +433,20 @@ impl World {
                 Entity::Living(_) => None,
                 Entity::Projectile(_) => None,
             });
-        let result_block = rule.block_place(BlockPlacementState::new(
-            block,
+        let used_item_stack = player
+            .and_then(|player| placement.hand().map(|hand| player.get_item_in_hand(hand)));
+        let result_block_state = rule.block_place(BlockPlacementState::new(
+            self.get_handle(),
+            block_state,
             placement.block_face(),
             position,
             placement.cursor_position(),
             player.map(Player::get_position),
-            placement.player(),
-            placement.hand(),
+            used_item_stack,
             player.is_some_and(Player::is_sneaking),
         ));
-        match result_block {
-            Some(result_block) if result_block == block => block_state,
-            Some(result_block) => result_block.default_state(),
+        match result_block_state {
+            Some(result_block_state) => result_block_state,
             None => Block::AIR.default_state(),
         }
     }
@@ -478,9 +479,11 @@ impl World {
         from_face: crate::events::player_block_interact::BlockFace,
         update_distance: i32,
     ) -> Result<()> {
-        let Some(neighbor_block) = self.loaded_block_at(neighbor_position) else {
+        let Some(neighbor_block_instance) = self.loaded_block_instance_at(neighbor_position) else {
             return Ok(());
         };
+        let neighbor_block_state = neighbor_block_instance.block_state();
+        let neighbor_block = neighbor_block_state.block();
         if block_is_air(neighbor_block) {
             return Ok(());
         }
@@ -490,12 +493,13 @@ impl World {
         if update_distance >= rule.max_update_distance() {
             return Ok(());
         }
-        let new_neighbor_block = rule.block_update(BlockUpdateState::new(
+        let new_neighbor_block_state = rule.block_update(BlockUpdateState::new(
+            self.get_handle(),
             neighbor_position,
-            neighbor_block,
+            neighbor_block_state,
             from_face,
         ));
-        if neighbor_block == new_neighbor_block {
+        if neighbor_block_state == new_neighbor_block_state {
             return Ok(());
         }
         let chunk_position = ChunkPosition::new(
@@ -505,9 +509,9 @@ impl World {
         if !self.is_chunk_loaded(chunk_position) {
             return Ok(());
         }
-        self.set_loaded_block_with_handler(
+        self.set_loaded_block_instance_with_handler(
             neighbor_position,
-            new_neighbor_block,
+            neighbor_block_instance.with_block_state(new_neighbor_block_state),
             None,
             None,
             true,

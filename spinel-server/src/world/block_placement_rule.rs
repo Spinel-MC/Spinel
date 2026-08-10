@@ -1,28 +1,29 @@
-use crate::entity::{EntityId, EntityPosition, PlayerHand};
+use crate::entity::EntityPosition;
 use crate::events::player_block_interact::BlockFace;
-use crate::world::{Block, BlockPosition};
-use spinel_registry::Material;
+use crate::world::{Block, BlockPosition, BlockState, WorldHandle};
+use spinel_registry::{ItemStack, Material};
 use std::collections::HashMap;
 use std::sync::Arc;
 
 pub const DEFAULT_BLOCK_UPDATE_RANGE: i32 = 10;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct BlockPlacementState {
-    block: Block,
+    instance: Option<WorldHandle>,
+    block_state: BlockState,
     block_face: Option<BlockFace>,
-    block_position: BlockPosition,
+    place_position: BlockPosition,
     cursor_position: Option<(f32, f32, f32)>,
     player_position: Option<EntityPosition>,
-    player: Option<EntityId>,
-    hand: Option<PlayerHand>,
-    player_is_sneaking: bool,
+    used_item_stack: Option<ItemStack>,
+    player_is_shifting: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
 pub struct BlockUpdateState {
+    instance: Option<WorldHandle>,
     block_position: BlockPosition,
-    current_block: Block,
+    current_block_state: BlockState,
     from_face: BlockFace,
 }
 
@@ -38,10 +39,14 @@ pub struct BlockReplacement {
 pub trait BlockPlacementRule: Send + Sync {
     fn block(&self) -> Block;
 
-    fn block_place(&self, placement: BlockPlacementState) -> Option<Block>;
+    fn get_block(&self) -> Block {
+        self.block()
+    }
 
-    fn block_update(&self, update: BlockUpdateState) -> Block {
-        update.current_block()
+    fn block_place(&self, placement: BlockPlacementState) -> Option<BlockState>;
+
+    fn block_update(&self, update: BlockUpdateState) -> BlockState {
+        update.current_block_state()
     }
 
     fn is_self_replaceable(&self, _replacement: BlockReplacement) -> bool {
@@ -60,7 +65,7 @@ pub struct BlockPlacementRuleRegistry {
 
 impl BlockPlacementRuleRegistry {
     pub fn register(&mut self, rule: impl BlockPlacementRule + 'static) {
-        self.rules.insert(rule.block(), Arc::new(rule));
+        self.rules.insert(rule.get_block(), Arc::new(rule));
     }
 
     pub fn rule(&self, block: Block) -> Option<Arc<dyn BlockPlacementRule>> {
@@ -107,38 +112,46 @@ impl BlockReplacement {
 }
 
 impl BlockPlacementState {
-    pub const fn new(
-        block: Block,
+    pub fn new(
+        instance: Option<WorldHandle>,
+        block_state: BlockState,
         block_face: Option<BlockFace>,
-        block_position: BlockPosition,
+        place_position: BlockPosition,
         cursor_position: Option<(f32, f32, f32)>,
         player_position: Option<EntityPosition>,
-        player: Option<EntityId>,
-        hand: Option<PlayerHand>,
-        player_is_sneaking: bool,
+        used_item_stack: Option<ItemStack>,
+        player_is_shifting: bool,
     ) -> Self {
         Self {
-            block,
+            instance,
+            block_state,
             block_face,
-            block_position,
+            place_position,
             cursor_position,
             player_position,
-            player,
-            hand,
-            player_is_sneaking,
+            used_item_stack,
+            player_is_shifting,
         }
     }
 
     pub const fn block(&self) -> Block {
-        self.block
+        self.block_state.block()
+    }
+
+    pub const fn block_state(&self) -> BlockState {
+        self.block_state
     }
 
     pub const fn block_face(&self) -> Option<BlockFace> {
         self.block_face
     }
 
-    pub const fn block_position(&self) -> BlockPosition {
-        self.block_position
+    pub const fn instance(&self) -> Option<WorldHandle> {
+        self.instance
+    }
+
+    pub const fn place_position(&self) -> BlockPosition {
+        self.place_position
     }
 
     pub const fn cursor_position(&self) -> Option<(f32, f32, f32)> {
@@ -149,30 +162,32 @@ impl BlockPlacementState {
         self.player_position
     }
 
-    pub const fn player(&self) -> Option<EntityId> {
-        self.player
+    pub fn used_item_stack(&self) -> Option<ItemStack> {
+        self.used_item_stack.clone()
     }
 
-    pub const fn hand(&self) -> Option<PlayerHand> {
-        self.hand
-    }
-
-    pub const fn player_is_sneaking(&self) -> bool {
-        self.player_is_sneaking
+    pub const fn player_is_shifting(&self) -> bool {
+        self.player_is_shifting
     }
 }
 
 impl BlockUpdateState {
     pub const fn new(
+        instance: Option<WorldHandle>,
         block_position: BlockPosition,
-        current_block: Block,
+        current_block_state: BlockState,
         from_face: BlockFace,
     ) -> Self {
         Self {
+            instance,
             block_position,
-            current_block,
+            current_block_state,
             from_face,
         }
+    }
+
+    pub const fn instance(&self) -> Option<WorldHandle> {
+        self.instance
     }
 
     pub const fn block_position(&self) -> BlockPosition {
@@ -180,7 +195,11 @@ impl BlockUpdateState {
     }
 
     pub const fn current_block(&self) -> Block {
-        self.current_block
+        self.current_block_state.block()
+    }
+
+    pub const fn current_block_state(&self) -> BlockState {
+        self.current_block_state
     }
 
     pub const fn from_face(&self) -> BlockFace {
