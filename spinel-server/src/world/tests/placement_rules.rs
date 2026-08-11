@@ -57,6 +57,23 @@ impl BlockPlacementRule for OakLogAxisPlacementRule {
     }
 }
 
+struct OakLogAxisTransitionRule;
+
+impl BlockPlacementRule for OakLogAxisTransitionRule {
+    fn block(&self) -> Block {
+        Block::OAK_LOG
+    }
+
+    fn block_place(&self, placement: BlockPlacementState) -> Option<BlockState> {
+        let axis = if placement.block_state() == Block::OAK_LOG.default_state() {
+            "z"
+        } else {
+            "x"
+        };
+        placement.block_state().with_property("axis", axis)
+    }
+}
+
 #[test]
 fn placement_rule_stores_same_block_with_changed_state() {
     let mut world = World::new_with_dimension_name(
@@ -85,6 +102,63 @@ fn placement_rule_stores_same_block_with_changed_state() {
         true,
     ));
 
+    assert_eq!(
+        world.loaded_block_state_at(block_position),
+        Some(expected_block_state)
+    );
+}
+
+#[test]
+fn placement_state_preview_uses_the_state_that_will_be_stored() {
+    let mut world = World::new_with_dimension_name(
+        uuid::Uuid::new_v4(),
+        spinel_registry::dimension_type::DimensionType::OVERWORLD,
+        Identifier::minecraft("overworld"),
+    );
+    let block_position = BlockPosition::new(1, 64, 1);
+    let initial_block_state = Block::OAK_LOG
+        .default_state()
+        .with_property("axis", "y")
+        .unwrap();
+    let expected_block_state = initial_block_state.with_property("axis", "z").unwrap();
+    world.register_block_placement_rule(OakLogAxisPlacementRule);
+    let placement = BlockHandlerPlacement::new(
+        initial_block_state,
+        Block::AIR,
+        world.uuid(),
+        block_position,
+    );
+
+    assert_eq!(
+        world.block_state_for_placement(&placement, true),
+        expected_block_state
+    );
+}
+
+#[test]
+fn prepared_placement_does_not_apply_the_rule_a_second_time() {
+    let mut world = World::new_with_dimension_name(
+        uuid::Uuid::new_v4(),
+        spinel_registry::dimension_type::DimensionType::OVERWORLD,
+        Identifier::minecraft("overworld"),
+    );
+    let block_position = BlockPosition::new(1, 64, 1);
+    let initial_block_state = Block::OAK_LOG.default_state();
+    let expected_block_state = initial_block_state.with_property("axis", "z").unwrap();
+    world.load_chunk(block_position.into()).unwrap();
+    world.register_block_placement_rule(OakLogAxisTransitionRule);
+    let placement = BlockHandlerPlacement::new(
+        initial_block_state,
+        Block::AIR,
+        world.uuid(),
+        block_position,
+    );
+    let placed_block_state = world.block_state_for_placement(&placement, true);
+    let prepared_placement =
+        BlockHandlerPlacement::new(placed_block_state, Block::AIR, world.uuid(), block_position)
+            .set_placement_rule_was_applied(true);
+
+    assert!(world.place_block_with_updates(prepared_placement, true));
     assert_eq!(
         world.loaded_block_state_at(block_position),
         Some(expected_block_state)

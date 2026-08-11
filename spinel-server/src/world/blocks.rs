@@ -1,3 +1,5 @@
+const BLOCK_PLACEMENT_COLLISION_EPSILON: f64 = 0.000001;
+
 impl World {
     pub const fn last_block_change_time(&self) -> u128 {
         self.last_block_change_time
@@ -19,75 +21,83 @@ impl World {
     }
 
     pub fn block_position_has_placement_collision(&self, position: BlockPosition) -> bool {
-        self.block_placement_collision_entity(position).is_some()
+        self.block_placement_collision_entity_for_state(position, Block::STONE.default_state())
+            .is_some()
     }
 
     pub fn block_placement_collision_entity(&self, position: BlockPosition) -> Option<EntityId> {
-        let block_center = Vector3d {
-            x: f64::from(position.x) + 0.5,
-            y: f64::from(position.y),
-            z: f64::from(position.z) + 0.5,
-        };
-        let block_box = EntityBoundingBox::new(1.0, 1.0, 1.0);
+        self.block_placement_collision_entity_for_state(position, Block::STONE.default_state())
+    }
+
+    pub fn block_placement_collision_entity_for_state(
+        &self,
+        position: BlockPosition,
+        block_state: BlockState,
+    ) -> Option<EntityId> {
+        let collision_shape = block_state.collision_shape();
         self.entities
             .iter()
             .find(|entity| match entity {
                 Entity::Creature(entity) => {
                     entity.can_prevent_block_placement()
-                        && entity_strictly_intersects_block(
+                        && entity_strictly_intersects_block_shape(
                             entity.get_relative_start(),
                             entity.get_relative_end(),
-                            block_center,
-                            block_box,
+                            position,
+                            collision_shape,
                         )
                 }
                 Entity::ExperienceOrb(entity) => {
                     entity.can_prevent_block_placement()
-                        && entity_strictly_intersects_block(
+                        && entity_strictly_intersects_block_shape(
                             entity.get_relative_start(),
                             entity.get_relative_end(),
-                            block_center,
-                            block_box,
+                            position,
+                            collision_shape,
                         )
                 }
                 Entity::Generic(entity) => {
                     entity.can_prevent_block_placement()
-                        && entity_strictly_intersects_block(
+                        && entity_strictly_intersects_block_shape(
                             entity.get_relative_start(),
                             entity.get_relative_end(),
-                            block_center,
-                            block_box,
+                            position,
+                            collision_shape,
                         )
                 }
                 Entity::Living(entity) => {
                     entity.can_prevent_block_placement()
-                        && entity_strictly_intersects_block(
+                        && entity_strictly_intersects_block_shape(
                             entity.get_relative_start(),
                             entity.get_relative_end(),
-                            block_center,
-                            block_box,
+                            position,
+                            collision_shape,
                         )
                 }
                 Entity::Item(entity) => {
                     entity.can_prevent_block_placement()
-                        && entity_strictly_intersects_block(
+                        && entity_strictly_intersects_block_shape(
                             entity.get_relative_start(),
                             entity.get_relative_end(),
-                            block_center,
-                            block_box,
+                            position,
+                            collision_shape,
                         )
                 }
                 Entity::Player(player) => {
                     player.can_prevent_block_placement()
-                        && player_intersects_block(player.get_position(), block_center, block_box)
+                        && player_intersects_block_shape(
+                            player.get_position(),
+                            position,
+                            collision_shape,
+                        )
                 }
                 Entity::Projectile(entity) => {
                     entity.can_prevent_block_placement()
-                        && entity_strictly_intersects_block(
+                        && entity_strictly_intersects_block_shape(
                             entity.get_relative_start(),
                             entity.get_relative_end(),
-                            block_center,
-                            block_box,
+                            position,
+                            collision_shape,
                         )
                 }
             })
@@ -433,8 +443,8 @@ impl World {
                 Entity::Living(_) => None,
                 Entity::Projectile(_) => None,
             });
-        let used_item_stack = player
-            .and_then(|player| placement.hand().map(|hand| player.get_item_in_hand(hand)));
+        let used_item_stack =
+            player.and_then(|player| placement.hand().map(|hand| player.get_item_in_hand(hand)));
         let result_block_state = rule.block_place(BlockPlacementState::new(
             self.get_handle(),
             block_state,
@@ -809,7 +819,7 @@ impl World {
         let block_state = self.block_state_after_placement_rule(
             placement.block_state(),
             placement.block_position(),
-            Some(&placement),
+            (!placement.placement_rule_was_applied()).then_some(&placement),
             do_block_updates,
         );
         self.set_loaded_block_state_with_handler(
@@ -821,6 +831,19 @@ impl World {
             0,
         )
         .unwrap_or(false)
+    }
+
+    pub fn block_state_for_placement(
+        &self,
+        placement: &BlockHandlerPlacement,
+        do_block_updates: bool,
+    ) -> BlockState {
+        self.block_state_after_placement_rule(
+            placement.block_state(),
+            placement.block_position(),
+            Some(placement),
+            do_block_updates,
+        )
     }
 
     pub fn break_block(
@@ -1083,7 +1106,6 @@ fn block_is_air(block: Block) -> bool {
     matches!(block, Block::AIR | Block::CAVE_AIR | Block::VOID_AIR)
 }
 
-
 fn block_is_sight_block(block: Block) -> bool {
     !block_is_air(block)
 }
@@ -1160,12 +1182,22 @@ fn ray_reaches_entity(start: Vector3d, direction: Vector3d, entity: &Entity) -> 
     .is_some()
 }
 
-fn player_intersects_block(
+fn player_intersects_block_shape(
     player_position: EntityPosition,
-    block_center: Vector3d,
-    block_box: EntityBoundingBox,
+    block_position: BlockPosition,
+    shape_boxes: &[BlockShapeBox],
 ) -> bool {
     let player_box = EntityType::PLAYER.get_bounding_box();
+    let player_position = EntityPosition::new(
+        player_position.get_x()
+            + (player_position.get_x() - f64::from(block_position.x)) * 0.0000001,
+        player_position.get_y()
+            + (player_position.get_y() - f64::from(block_position.y)) * 0.0000001,
+        player_position.get_z()
+            + (player_position.get_z() - f64::from(block_position.z)) * 0.0000001,
+        player_position.get_yaw(),
+        player_position.get_pitch(),
+    );
     let player_start = Vector3d {
         x: player_position.get_x() - player_box.get_width() / 2.0,
         y: player_position.get_y(),
@@ -1176,37 +1208,47 @@ fn player_intersects_block(
         y: player_position.get_y() + player_box.get_height(),
         z: player_position.get_z() + player_box.depth() / 2.0,
     };
-    let block_start = Vector3d {
-        x: block_center.x - block_box.get_width() / 2.0,
-        y: block_center.y,
-        z: block_center.z - block_box.depth() / 2.0,
-    };
-    let block_end = Vector3d {
-        x: block_center.x + block_box.get_width() / 2.0,
-        y: block_center.y + block_box.get_height(),
-        z: block_center.z + block_box.depth() / 2.0,
-    };
 
-    boxes_strictly_intersect(player_start, player_end, block_start, block_end)
+    shape_boxes.iter().any(|shape_box| {
+        boxes_intersect_for_block_placement(
+            player_start,
+            player_end,
+            shape_box_start(block_position, shape_box),
+            shape_box_end(block_position, shape_box),
+        )
+    })
 }
 
-fn entity_strictly_intersects_block(
+fn entity_strictly_intersects_block_shape(
     entity_start: Vector3d,
     entity_end: Vector3d,
-    block_center: Vector3d,
-    block_box: EntityBoundingBox,
+    block_position: BlockPosition,
+    shape_boxes: &[BlockShapeBox],
 ) -> bool {
-    let block_start = Vector3d {
-        x: block_center.x - block_box.get_width() / 2.0,
-        y: block_center.y,
-        z: block_center.z - block_box.depth() / 2.0,
-    };
-    let block_end = Vector3d {
-        x: block_center.x + block_box.get_width() / 2.0,
-        y: block_center.y + block_box.get_height(),
-        z: block_center.z + block_box.depth() / 2.0,
-    };
-    boxes_strictly_intersect(entity_start, entity_end, block_start, block_end)
+    shape_boxes.iter().any(|shape_box| {
+        boxes_intersect_for_block_placement(
+            entity_start,
+            entity_end,
+            shape_box_start(block_position, shape_box),
+            shape_box_end(block_position, shape_box),
+        )
+    })
+}
+
+fn shape_box_start(block_position: BlockPosition, shape_box: &BlockShapeBox) -> Vector3d {
+    Vector3d {
+        x: f64::from(block_position.x) + shape_box.min_x,
+        y: f64::from(block_position.y) + shape_box.min_y,
+        z: f64::from(block_position.z) + shape_box.min_z,
+    }
+}
+
+fn shape_box_end(block_position: BlockPosition, shape_box: &BlockShapeBox) -> Vector3d {
+    Vector3d {
+        x: f64::from(block_position.x) + shape_box.max_x,
+        y: f64::from(block_position.y) + shape_box.max_y,
+        z: f64::from(block_position.z) + shape_box.max_z,
+    }
 }
 
 fn player_pose_fits_at(world: &World, player_position: EntityPosition, pose: EntityPose) -> bool {
@@ -1283,16 +1325,17 @@ fn boxes_intersect(
         && first_end.z >= second_start.z
 }
 
-fn boxes_strictly_intersect(
+fn boxes_intersect_for_block_placement(
     first_start: Vector3d,
     first_end: Vector3d,
     second_start: Vector3d,
     second_end: Vector3d,
 ) -> bool {
-    first_start.x < second_end.x
-        && first_end.x > second_start.x
-        && first_start.y < second_end.y
-        && first_end.y > second_start.y
-        && first_start.z < second_end.z
-        && first_end.z > second_start.z
+    let minimum_intersection = BLOCK_PLACEMENT_COLLISION_EPSILON / 2.0;
+    first_start.x <= second_end.x - minimum_intersection
+        && first_end.x >= second_start.x + minimum_intersection
+        && first_start.y <= second_end.y - minimum_intersection
+        && first_end.y >= second_start.y + minimum_intersection
+        && first_start.z <= second_end.z - minimum_intersection
+        && first_end.z >= second_start.z + minimum_intersection
 }
