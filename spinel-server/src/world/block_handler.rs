@@ -19,6 +19,7 @@ pub struct BlockHandlerPlacement {
     hand: Option<PlayerHand>,
     block_face: Option<BlockFace>,
     cursor_position: Option<(f32, f32, f32)>,
+    placement_rule_was_applied: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -221,6 +222,7 @@ impl BlockHandlerPlacement {
             hand: None,
             block_face: None,
             cursor_position: None,
+            placement_rule_was_applied: false,
         }
     }
 
@@ -244,6 +246,15 @@ impl BlockHandlerPlacement {
 
     pub const fn block_state(&self) -> BlockState {
         self.block_state
+    }
+
+    pub fn set_placement_rule_was_applied(mut self, placement_rule_was_applied: bool) -> Self {
+        self.placement_rule_was_applied = placement_rule_was_applied;
+        self
+    }
+
+    pub const fn placement_rule_was_applied(&self) -> bool {
+        self.placement_rule_was_applied
     }
 
     pub const fn previous_block(&self) -> Block {

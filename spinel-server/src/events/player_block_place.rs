@@ -1,12 +1,12 @@
 use crate::entity::{Player, PlayerHand};
 use crate::events::player_block_interact::BlockFace;
-use crate::world::{Block, BlockPosition};
+use crate::world::{Block, BlockPosition, BlockState};
 use spinel_macros::event_dispatcher;
 
 #[event_dispatcher(with_client: true)]
 pub struct PlayerBlockPlaceEvent {
     player: *mut Player,
-    block: Block,
+    block_state: BlockState,
     block_face: BlockFace,
     block_position: BlockPosition,
     cursor_position: (f32, f32, f32),
@@ -19,7 +19,7 @@ pub struct PlayerBlockPlaceEvent {
 impl PlayerBlockPlaceEvent {
     pub fn new(
         player: *mut Player,
-        block: Block,
+        block_state: BlockState,
         block_face: BlockFace,
         block_position: BlockPosition,
         cursor_position: (f32, f32, f32),
@@ -27,7 +27,7 @@ impl PlayerBlockPlaceEvent {
     ) -> Self {
         Self {
             player,
-            block,
+            block_state,
             block_face,
             block_position,
             cursor_position,
@@ -44,11 +44,19 @@ impl PlayerBlockPlaceEvent {
     }
 
     pub fn block(&self) -> Block {
-        self.block
+        self.block_state.block()
     }
 
     pub fn set_block(&mut self, block: Block) {
-        self.block = block;
+        self.block_state = block.default_state();
+    }
+
+    pub fn block_state(&self) -> BlockState {
+        self.block_state
+    }
+
+    pub fn set_block_state(&mut self, block_state: BlockState) {
+        self.block_state = block_state;
     }
 
     pub fn block_face(&self) -> BlockFace {

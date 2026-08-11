@@ -516,9 +516,20 @@ impl MinecraftServer {
         &self,
         client: &Client,
         position: crate::world::BlockPosition,
+        block_state: crate::world::BlockState,
     ) -> Option<crate::entity::EntityId> {
         self.world_manager
-            .block_placement_collision_entity_for_client(client, position)
+            .block_placement_collision_entity_for_client(client, position, block_state)
+    }
+
+    pub(crate) fn block_state_for_placement(
+        &self,
+        client: &Client,
+        placement: &crate::world::BlockHandlerPlacement,
+        do_block_updates: bool,
+    ) -> Option<crate::world::BlockState> {
+        self.world_manager
+            .block_state_for_placement_for_client(client, placement, do_block_updates)
     }
 
     pub(crate) fn chunk_is_read_only_in_world(

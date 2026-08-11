@@ -138,20 +138,29 @@ fn place_block(
     if server.chunk_is_read_only_in_world(client, placement_position) {
         return refresh_inventory_and_chunk(player, placement_position, server, client);
     }
+    let Some(world_uuid) = server.world_uuid_for_client(client) else {
+        return false;
+    };
+    let Some(existing_block) = server.loaded_block_in_world(client, placement_position) else {
+        return false;
+    };
+    let initial_placement =
+        BlockHandlerPlacement::new(block_state, existing_block, world_uuid, placement_position)
+            .player_placement(player.get_entity_id(), hand, block_face, cursor_position);
+    let placed_block_state = server
+        .block_state_for_placement(client, &initial_placement, should_do_block_updates)
+        .unwrap_or(block_state);
     if let Some(collision_entity) =
-        server.block_placement_collision_entity(client, placement_position)
+        server.block_placement_collision_entity(client, placement_position, placed_block_state)
     {
         if collision_entity != player.get_entity_id() {
             return refresh_inventory_and_chunk(player, placement_position, server, client);
         }
         return true;
     }
-    let Some(existing_block) = server.loaded_block_in_world(client, placement_position) else {
-        return false;
-    };
     let mut event = PlayerBlockPlaceEvent::new(
         player as *mut crate::entity::Player,
-        block_state.block(),
+        placed_block_state,
         block_face,
         placement_position,
         cursor_position,
@@ -163,21 +172,15 @@ fn place_block(
     if event.is_cancelled() {
         return refresh_inventory_and_chunk(player, placement_position, server, client);
     }
-    let Some(world_uuid) = server.world_uuid_for_client(client) else {
-        return false;
-    };
-    let event_block_state = if event.block() == block_state.block() {
-        block_state
-    } else {
-        event.block().default_state()
-    };
+    let event_block_state = event.block_state();
     let placement = BlockHandlerPlacement::new(
         event_block_state,
         existing_block,
         world_uuid,
         placement_position,
     )
-    .player_placement(player.get_entity_id(), hand, block_face, cursor_position);
+    .player_placement(player.get_entity_id(), hand, block_face, cursor_position)
+    .set_placement_rule_was_applied(event_block_state == placed_block_state);
     let block_was_set = server
         .place_block_in_world(client, placement, event.should_do_block_updates())
         .unwrap_or(false);

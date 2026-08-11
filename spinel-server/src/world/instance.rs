@@ -52,11 +52,11 @@ use crate::world::{
     Biome, Block, BlockHandler, BlockHandlerDestroy, BlockHandlerInteraction,
     BlockHandlerPlacement, BlockHandlerRegistry, BlockHandlerTouch, BlockInstance,
     BlockLookupCondition, BlockPlacementRule, BlockPlacementRuleRegistry, BlockPlacementState,
-    BlockPosition, BlockReplacement, BlockSize, BlockState, BlockUpdateState, BossBar, Chunk,
-    ChunkLoader, ChunkLoaderFailure, ChunkLoaderOperation, ChunkPosition, ChunkSnapshot,
-    EntityTracker, EntityTrackerTarget, ExplosionSupplier, GenerationUnit, NoopChunkLoader,
-    Weather, WorldBorder, WorldEventNode, WorldIdentity, WorldPointers, WorldScheduler,
-    WorldSnapshot, WorldSoundEmitter,
+    BlockPosition, BlockReplacement, BlockShapeBox, BlockSize, BlockState, BlockUpdateState,
+    BossBar, Chunk, ChunkLoader, ChunkLoaderFailure, ChunkLoaderOperation, ChunkPosition,
+    ChunkSnapshot, EntityTracker, EntityTrackerTarget, ExplosionSupplier, GenerationUnit,
+    NoopChunkLoader, Weather, WorldBorder, WorldEventNode, WorldIdentity, WorldPointers,
+    WorldScheduler, WorldSnapshot, WorldSoundEmitter,
 };
 use spinel_core::entity::game_mode::GameMode;
 use spinel_core::network::clientbound::play::block_action::BlockActionPacket;

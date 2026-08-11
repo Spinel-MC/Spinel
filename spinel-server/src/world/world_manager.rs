@@ -1087,11 +1087,26 @@ impl WorldManager {
         &self,
         client: &Client,
         position: crate::world::BlockPosition,
+        block_state: crate::world::BlockState,
     ) -> Option<crate::entity::EntityId> {
         self.worlds
             .iter()
             .find(|world| world.player_by_addr(&client.addr).is_some())
-            .and_then(|world| world.block_placement_collision_entity(position))
+            .and_then(|world| {
+                world.block_placement_collision_entity_for_state(position, block_state)
+            })
+    }
+
+    pub(crate) fn block_state_for_placement_for_client(
+        &self,
+        client: &Client,
+        placement: &BlockHandlerPlacement,
+        do_block_updates: bool,
+    ) -> Option<crate::world::BlockState> {
+        self.worlds
+            .iter()
+            .find(|world| world.player_by_addr(&client.addr).is_some())
+            .map(|world| world.block_state_for_placement(placement, do_block_updates))
     }
 
     pub(crate) fn chunk_is_read_only_for_client(

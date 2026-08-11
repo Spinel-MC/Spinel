@@ -25,6 +25,7 @@ mod living_fire;
 mod living_pickup;
 mod metadata;
 mod passengers;
+mod placement_collision;
 mod placement_rules;
 mod pose;
 mod projectile;
