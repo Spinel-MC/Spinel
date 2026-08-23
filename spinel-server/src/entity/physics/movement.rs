@@ -2,6 +2,7 @@ use crate::entity::{EntityId, EntityPosition, EntitySynchronizationMode};
 use spinel_core::network::clientbound::play::entity_head_look::EntityHeadLookPacket;
 use spinel_core::network::clientbound::play::entity_position::EntityPositionPacket;
 use spinel_core::network::clientbound::play::entity_position_and_rotation::EntityPositionAndRotationPacket;
+use spinel_core::network::clientbound::play::entity_position_sync::EntityPositionSyncPacket;
 use spinel_core::network::clientbound::play::entity_rotation::EntityRotationPacket;
 use spinel_core::network::clientbound::play::entity_teleport::EntityTeleportPacket;
 use spinel_core::network::clientbound::play::entity_velocity::EntityVelocityPacket;
@@ -13,6 +14,7 @@ pub(crate) enum EntityMovementPacket {
     Position(EntityPositionPacket),
     PositionAndRotation(EntityPositionAndRotationPacket),
     Rotation(EntityRotationPacket),
+    PositionSync(EntityPositionSyncPacket),
     Teleport(EntityTeleportPacket),
 }
 
@@ -68,25 +70,40 @@ impl EntityMovementPacket {
         is_on_ground: bool,
         synchronization_mode: EntitySynchronizationMode,
         entity_type: EntityType,
+        protocol_velocity: Vector3d,
     ) -> Self {
         let distance_x = (position.get_x() - previous_position.get_x()).abs();
         let distance_y = (position.get_y() - previous_position.get_y()).abs();
         let distance_z = (position.get_z() - previous_position.get_z()).abs();
         let requires_teleport = distance_x > 8.0 || distance_y > 8.0 || distance_z > 8.0;
         if requires_teleport {
-            return Self::Teleport(EntityTeleportPacket {
-                entity_id: entity_id.get_value(),
-                position: position.as_vector(),
-                delta: Vector3d {
-                    x: 0.0,
-                    y: 0.0,
-                    z: 0.0,
-                },
-                yaw: position.get_yaw(),
-                pitch: position.get_pitch(),
-                flags: TeleportFlags::DELTA_COORD,
-                on_ground: is_on_ground,
-            });
+            return match synchronization_mode {
+                EntitySynchronizationMode::GenericSynchronization => {
+                    Self::Teleport(EntityTeleportPacket {
+                        entity_id: entity_id.get_value(),
+                        position: position.as_vector(),
+                        delta: Vector3d {
+                            x: 0.0,
+                            y: 0.0,
+                            z: 0.0,
+                        },
+                        yaw: position.get_yaw(),
+                        pitch: position.get_pitch(),
+                        flags: TeleportFlags::DELTA_COORD,
+                        on_ground: is_on_ground,
+                    })
+                }
+                EntitySynchronizationMode::VanillaSynchronization => {
+                    Self::PositionSync(EntityPositionSyncPacket {
+                        entity_id: entity_id.get_value(),
+                        position: position.as_vector(),
+                        delta: protocol_velocity,
+                        yaw: position.get_yaw(),
+                        pitch: position.get_pitch(),
+                        on_ground: is_on_ground,
+                    })
+                }
+            };
         }
         let delta = match synchronization_mode {
             EntitySynchronizationMode::GenericSynchronization => EntityPositionPacket::delta,

@@ -554,6 +554,9 @@ impl World {
             EntityMovementPacket::Rotation(packet) => {
                 let _ = self.send_packet_to_entity_viewers(entity_id, packet);
             }
+            EntityMovementPacket::PositionSync(packet) => {
+                let _ = self.send_packet_to_entity_viewers(entity_id, packet);
+            }
             EntityMovementPacket::Teleport(packet) => {
                 let _ = self.send_packet_to_entity_viewers(entity_id, packet);
             }

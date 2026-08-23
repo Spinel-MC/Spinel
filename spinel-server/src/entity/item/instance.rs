@@ -1,6 +1,6 @@
 use crate::entity::item::metadata::ItemEntityMeta;
 use crate::entity::metadata::definitions;
-use crate::entity::physics::{EntityMovement, simulate_collision};
+use crate::entity::physics::{EntityMovement, simulate_vanilla_collision};
 use crate::entity::{EntityPosition, GenericEntity};
 use crate::world::{BlockPosition, ChunkPosition, WorldSnapshot};
 use rand::Rng;
@@ -62,6 +62,7 @@ pub struct ItemEntity {
     last_merge_check_tick: u64,
     previous_on_ground: bool,
     physics: ItemEntityPhysics,
+    vanilla_velocity_per_tick: Option<Vector3d>,
     target: Option<Uuid>,
 }
 
@@ -82,6 +83,7 @@ impl ItemEntity {
             last_merge_check_tick: 0,
             previous_on_ground: false,
             physics: ItemEntityPhysics::GenericPhysics,
+            vanilla_velocity_per_tick: None,
             target: None,
         };
         item_entity.set_bounding_box_dimensions(0.25, 0.25, 0.25);
@@ -135,21 +137,13 @@ impl ItemEntity {
             self.vanilla_stuck_push_velocity_per_tick(world, velocity_per_tick)
         {
             velocity_per_tick = stuck_push_velocity_per_tick;
-            self.set_velocity(Velocity(Vector3d {
-                x: velocity_per_tick.x * SERVER_TICKS_PER_SECOND,
-                y: velocity_per_tick.y * SERVER_TICKS_PER_SECOND,
-                z: velocity_per_tick.z * SERVER_TICKS_PER_SECOND,
-            }));
+            self.set_vanilla_velocity_per_tick(velocity_per_tick);
         }
         if !self.should_vanilla_item_move_this_tick(velocity_per_tick) {
-            self.set_velocity(Velocity(Vector3d {
-                x: velocity_per_tick.x * SERVER_TICKS_PER_SECOND,
-                y: velocity_per_tick.y * SERVER_TICKS_PER_SECOND,
-                z: velocity_per_tick.z * SERVER_TICKS_PER_SECOND,
-            }));
+            self.set_vanilla_velocity_per_tick(velocity_per_tick);
             return None;
         }
-        let collision = simulate_collision(
+        let collision = simulate_vanilla_collision(
             position_before_movement,
             Velocity(velocity_per_tick),
             self.get_bounding_box(),
@@ -166,19 +160,19 @@ impl ItemEntity {
             collision.is_on_ground(),
         );
         let moved_velocity_per_tick = collision.get_new_velocity_per_tick().0;
-        let vertical_velocity = match collision.is_on_ground() && moved_velocity_per_tick.y < 0.0 {
-            true => {
-                moved_velocity_per_tick.y
-                    * VANILLA_ITEM_VERTICAL_RESISTANCE
-                    * VANILLA_ITEM_GROUND_BOUNCE
-            }
-            false => moved_velocity_per_tick.y * VANILLA_ITEM_VERTICAL_RESISTANCE,
+        let next_velocity_per_tick = Vector3d {
+            x: moved_velocity_per_tick.x * horizontal_resistance,
+            y: match collision.is_on_ground() && moved_velocity_per_tick.y < 0.0 {
+                true => {
+                    moved_velocity_per_tick.y
+                        * VANILLA_ITEM_VERTICAL_RESISTANCE
+                        * VANILLA_ITEM_GROUND_BOUNCE
+                }
+                false => moved_velocity_per_tick.y * VANILLA_ITEM_VERTICAL_RESISTANCE,
+            },
+            z: moved_velocity_per_tick.z * horizontal_resistance,
         };
-        self.set_velocity(Velocity(Vector3d {
-            x: moved_velocity_per_tick.x * horizontal_resistance * SERVER_TICKS_PER_SECOND,
-            y: vertical_velocity * SERVER_TICKS_PER_SECOND,
-            z: moved_velocity_per_tick.z * horizontal_resistance * SERVER_TICKS_PER_SECOND,
-        }));
+        self.set_vanilla_velocity_per_tick(next_velocity_per_tick);
         self.set_on_ground(collision.is_on_ground());
         if position_before_movement == position_after_movement {
             return None;
@@ -229,6 +223,12 @@ impl ItemEntity {
 
     pub fn set_physics(&mut self, physics: ItemEntityPhysics) {
         self.physics = physics;
+        self.vanilla_velocity_per_tick = None;
+    }
+
+    pub(crate) fn set_velocity(&mut self, velocity: Velocity) {
+        self.vanilla_velocity_per_tick = None;
+        self.entity.set_velocity(velocity);
     }
 
     pub const fn get_target(&self) -> Option<Uuid> {
@@ -402,19 +402,36 @@ impl DerefMut for ItemEntity {
 }
 
 fn vanilla_item_velocity_per_tick(item_entity: &ItemEntity) -> Vector3d {
-    let velocity = item_entity.get_velocity().0;
+    let stored_velocity_per_tick = match item_entity.vanilla_velocity_per_tick {
+        Some(velocity_per_tick) => velocity_per_tick,
+        None => {
+            let velocity = item_entity.get_velocity().0;
+            Vector3d {
+                x: velocity.x / SERVER_TICKS_PER_SECOND,
+                y: velocity.y / SERVER_TICKS_PER_SECOND,
+                z: velocity.z / SERVER_TICKS_PER_SECOND,
+            }
+        }
+    };
     Vector3d {
-        x: velocity.x / SERVER_TICKS_PER_SECOND,
-        y: vanilla_item_vertical_velocity_per_tick(item_entity),
-        z: velocity.z / SERVER_TICKS_PER_SECOND,
+        x: stored_velocity_per_tick.x,
+        y: if item_entity.has_no_gravity() {
+            stored_velocity_per_tick.y
+        } else {
+            stored_velocity_per_tick.y - VANILLA_ITEM_GRAVITY
+        },
+        z: stored_velocity_per_tick.z,
     }
 }
 
-fn vanilla_item_vertical_velocity_per_tick(item_entity: &ItemEntity) -> f64 {
-    let velocity_y_per_tick = item_entity.get_velocity().0.y / SERVER_TICKS_PER_SECOND;
-    match item_entity.has_no_gravity() {
-        true => velocity_y_per_tick,
-        false => velocity_y_per_tick - VANILLA_ITEM_GRAVITY,
+impl ItemEntity {
+    fn set_vanilla_velocity_per_tick(&mut self, velocity_per_tick: Vector3d) {
+        self.vanilla_velocity_per_tick = Some(velocity_per_tick);
+        self.entity.set_velocity(Velocity(Vector3d {
+            x: velocity_per_tick.x * SERVER_TICKS_PER_SECOND,
+            y: velocity_per_tick.y * SERVER_TICKS_PER_SECOND,
+            z: velocity_per_tick.z * SERVER_TICKS_PER_SECOND,
+        }));
     }
 }
 
@@ -569,8 +586,7 @@ fn vanilla_item_horizontal_resistance(
     if !is_on_ground {
         return VANILLA_ITEM_HORIZONTAL_RESISTANCE;
     }
-    f64::from(world.block(vanilla_item_block_below(position)).friction())
-        * VANILLA_ITEM_HORIZONTAL_RESISTANCE
+    f64::from(world.block(vanilla_item_block_below(position)).friction() * 0.98)
 }
 
 fn vanilla_item_block_below(position: EntityPosition) -> BlockPosition {

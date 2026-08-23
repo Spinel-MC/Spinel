@@ -10,6 +10,12 @@ const VELOCITY_EPSILON: f64 = 0.000001;
 const COLLISION_RATIO_LIMIT: f64 = 1.0 - VELOCITY_EPSILON;
 const COLLISION_BACKOFF: f64 = 0.99999;
 
+#[derive(Clone, Copy)]
+enum CollisionMode {
+    Generic,
+    Vanilla,
+}
+
 pub fn simulate_movement(
     position: EntityPosition,
     velocity_per_tick: Velocity,
@@ -32,6 +38,7 @@ pub fn simulate_movement(
             previous_physics_result,
             is_on_ground,
             step_height,
+            CollisionMode::Generic,
         )
     } else {
         blockless_movement(position, velocity_per_tick)
@@ -73,6 +80,24 @@ pub fn simulate_collision(
         bounding_box,
         world,
         previous_physics_result,
+        CollisionMode::Generic,
+    )
+}
+
+pub(crate) fn simulate_vanilla_collision(
+    position: EntityPosition,
+    velocity_per_tick: Velocity,
+    bounding_box: EntityBoundingBox,
+    world: &WorldSnapshot,
+    previous_physics_result: Option<EntityPhysicsResult>,
+) -> EntityPhysicsResult {
+    collide_with_blocks(
+        position,
+        velocity_per_tick,
+        bounding_box,
+        world,
+        previous_physics_result,
+        CollisionMode::Vanilla,
     )
 }
 
@@ -84,6 +109,7 @@ fn collide_with_blocks_and_step(
     previous_physics_result: Option<EntityPhysicsResult>,
     is_on_ground: bool,
     step_height: f64,
+    collision_mode: CollisionMode,
 ) -> EntityPhysicsResult {
     let collision = collide_with_blocks(
         position,
@@ -91,6 +117,7 @@ fn collide_with_blocks_and_step(
         bounding_box,
         world,
         previous_physics_result,
+        collision_mode,
     );
     if step_height <= 0.0 {
         return collision;
@@ -118,7 +145,14 @@ fn collide_with_blocks_and_step(
         y: step_height,
         z: 0.0,
     });
-    let lifted_collision = collide_with_blocks(position, vertical_lift, bounding_box, world, None);
+    let lifted_collision = collide_with_blocks(
+        position,
+        vertical_lift,
+        bounding_box,
+        world,
+        None,
+        collision_mode,
+    );
     if lifted_collision.has_collision_y() {
         return collision;
     }
@@ -129,6 +163,7 @@ fn collide_with_blocks_and_step(
         bounding_box,
         world,
         None,
+        collision_mode,
     );
     if horizontal_collision.has_collision_x() || horizontal_collision.has_collision_z() {
         return collision;
@@ -144,6 +179,7 @@ fn collide_with_blocks_and_step(
         bounding_box,
         world,
         None,
+        collision_mode,
     );
     if !downward_collision.has_collision_y() {
         return collision;
@@ -163,6 +199,7 @@ fn collide_with_blocks(
     bounding_box: EntityBoundingBox,
     world: &WorldSnapshot,
     previous_physics_result: Option<EntityPhysicsResult>,
+    collision_mode: CollisionMode,
 ) -> EntityPhysicsResult {
     let original_delta = velocity_per_tick.0;
     if vector_is_zero(original_delta) {
@@ -188,13 +225,18 @@ fn collide_with_blocks(
     let mut final_sweep = EntitySweepResult::no_collision();
 
     for _ in 0..3 {
-        let Some(intersection) =
-            earliest_block_intersection(current_position, remaining_delta, bounding_box, world)
-        else {
-            current_position = offset_position(
-                current_position,
-                swept_delta_before_collision(remaining_delta),
-            );
+        let Some(intersection) = earliest_block_intersection(
+            current_position,
+            remaining_delta,
+            bounding_box,
+            world,
+            collision_mode,
+        ) else {
+            let resolved_remaining_delta = match collision_mode {
+                CollisionMode::Generic => swept_delta_before_collision(remaining_delta),
+                CollisionMode::Vanilla => remaining_delta,
+            };
+            current_position = offset_position(current_position, resolved_remaining_delta);
             break;
         };
         let travelled_ratio = intersection.intersection.ratio.min(COLLISION_RATIO_LIMIT);
@@ -274,6 +316,7 @@ fn earliest_block_intersection(
     delta: Vector3d,
     bounding_box: EntityBoundingBox,
     world: &WorldSnapshot,
+    collision_mode: CollisionMode,
 ) -> Option<BlockIntersection> {
     let start_minimum = Vector3d {
         x: position.get_x() + bounding_box.minimum_x(),
@@ -308,13 +351,19 @@ fn earliest_block_intersection(
         .flat_map(|block_position| {
             let collision_shape = world.block_state(block_position).collision_shape();
             collision_shape.iter().filter_map(move |shape| {
-                intersect_block_shape(position, delta, bounding_box, block_position, shape).map(
-                    |intersection| BlockIntersection {
-                        intersection,
-                        collision_shape,
-                        block_position,
-                    },
+                intersect_block_shape(
+                    position,
+                    delta,
+                    bounding_box,
+                    block_position,
+                    shape,
+                    collision_mode,
                 )
+                .map(|intersection| BlockIntersection {
+                    intersection,
+                    collision_shape,
+                    block_position,
+                })
             })
         })
         .min_by(|left, right| left.intersection.ratio.total_cmp(&right.intersection.ratio))
@@ -326,6 +375,7 @@ fn intersect_block_shape(
     bounding_box: EntityBoundingBox,
     block_position: BlockPosition,
     shape: &BlockShapeBox,
+    collision_mode: CollisionMode,
 ) -> Option<RaycastIntersection> {
     let entity_minimum = Vector3d {
         x: position.get_x() + bounding_box.minimum_x(),
@@ -402,7 +452,10 @@ fn intersect_block_shape(
     );
     RaycastIntersection::between_ray_and_box(zero_vector(), delta, expanded_shape)
         .map(|intersection| {
-            let ratio = intersection.ratio * COLLISION_BACKOFF;
+            let ratio = match collision_mode {
+                CollisionMode::Generic => intersection.ratio * COLLISION_BACKOFF,
+                CollisionMode::Vanilla => intersection.ratio,
+            };
             RaycastIntersection {
                 ratio,
                 position: add_vector(position.as_vector(), multiply_vector(delta, ratio)),
@@ -600,21 +653,6 @@ fn resolved_delta_after_collision_ratio(delta: Vector3d, ratio: f64) -> Vector3d
     }
 }
 
-fn collision_offsets_for_raycast(offsets: Vector3d, direction: Vector3d) -> Vector3d {
-    Vector3d {
-        x: collision_offset_for_raycast_axis(offsets.x, direction.x),
-        y: collision_offset_for_raycast_axis(offsets.y, direction.y),
-        z: collision_offset_for_raycast_axis(offsets.z, direction.z),
-    }
-}
-
-fn collision_offset_for_raycast_axis(offset: f64, direction: f64) -> f64 {
-    if direction != 0.0 && (offset / direction).abs() < VELOCITY_EPSILON {
-        return 0.0;
-    }
-    offset
-}
-
 fn swept_delta_before_collision(delta: Vector3d) -> Vector3d {
     Vector3d {
         x: swept_component_before_collision(delta.x),
@@ -629,6 +667,21 @@ fn swept_component_before_collision(component: f64) -> f64 {
         return 0.0;
     }
     swept_component
+}
+
+fn collision_offsets_for_raycast(offsets: Vector3d, direction: Vector3d) -> Vector3d {
+    Vector3d {
+        x: collision_offset_for_raycast_axis(offsets.x, direction.x),
+        y: collision_offset_for_raycast_axis(offsets.y, direction.y),
+        z: collision_offset_for_raycast_axis(offsets.z, direction.z),
+    }
+}
+
+fn collision_offset_for_raycast_axis(offset: f64, direction: f64) -> f64 {
+    if direction != 0.0 && (offset / direction).abs() < VELOCITY_EPSILON {
+        return 0.0;
+    }
+    offset
 }
 
 fn zero_vector() -> Vector3d {

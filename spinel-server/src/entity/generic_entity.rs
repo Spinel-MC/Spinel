@@ -4789,6 +4789,7 @@ impl GenericEntity {
             self.on_ground,
             self.synchronization.get_mode(),
             self.state.get_entity_type(),
+            self.get_protocol_velocity().0,
         );
         let head_yaw_changed =
             self.state.get_position().get_head_yaw() != last_synced_position.get_head_yaw();
@@ -4828,6 +4829,7 @@ impl GenericEntity {
             self.on_ground,
             self.synchronization.get_mode(),
             self.state.get_entity_type(),
+            self.get_protocol_velocity().0,
         );
         let head_yaw_changed =
             self.state.get_position().get_head_yaw() != last_synced_position.get_head_yaw();
