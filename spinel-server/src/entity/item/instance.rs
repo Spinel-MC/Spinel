@@ -116,13 +116,16 @@ impl ItemEntity {
 
     pub(crate) fn movement_tick(&mut self, world: &WorldSnapshot) -> Option<EntityMovement> {
         let movement = match self.physics {
-            ItemEntityPhysics::GenericPhysics => self.entity.movement_tick(world),
+            ItemEntityPhysics::GenericPhysics => {
+                let movement = self.entity.movement_tick(world);
+                let has_landed = !self.previous_on_ground && self.entity.is_on_ground();
+                if has_landed {
+                    self.entity.synchronize_next_tick();
+                }
+                movement
+            }
             ItemEntityPhysics::VanillaPhysics => self.vanilla_movement_tick(world),
         };
-        let has_landed = !self.previous_on_ground && self.entity.is_on_ground();
-        if has_landed {
-            self.entity.synchronize_next_tick();
-        }
         self.previous_on_ground = self.entity.is_on_ground();
         movement
     }
@@ -160,11 +163,12 @@ impl ItemEntity {
             collision.is_on_ground(),
         );
         let moved_velocity_per_tick = collision.get_new_velocity_per_tick().0;
+        let original_velocity_per_tick = collision.get_original_delta().0;
         let next_velocity_per_tick = Vector3d {
             x: moved_velocity_per_tick.x * horizontal_resistance,
-            y: match collision.is_on_ground() && moved_velocity_per_tick.y < 0.0 {
+            y: match collision.is_on_ground() && original_velocity_per_tick.y < 0.0 {
                 true => {
-                    moved_velocity_per_tick.y
+                    original_velocity_per_tick.y
                         * VANILLA_ITEM_VERTICAL_RESISTANCE
                         * VANILLA_ITEM_GROUND_BOUNCE
                 }
@@ -178,6 +182,10 @@ impl ItemEntity {
             return None;
         }
         self.set_position(position_after_movement);
+        let has_landed = !self.previous_on_ground && self.entity.is_on_ground();
+        if has_landed {
+            self.entity.synchronize_next_tick();
+        }
         self.position_movement_before_tick()
     }
 

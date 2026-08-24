@@ -1,4 +1,5 @@
-use crate::entity::{ItemEntity, ItemEntityPhysics};
+use crate::entity::physics::EntityMovementPacket;
+use crate::entity::{EntitySynchronizationMode, ItemEntity, ItemEntityPhysics};
 use crate::world::{Block, BlockPosition, World};
 use spinel_network::types::entity_metadata::MetadataValue;
 use spinel_network::types::{Identifier, Vector3d, Velocity};
@@ -74,7 +75,7 @@ fn vanilla_item_physics_applies_gravity_before_movement_and_drag_after_movement(
 }
 
 #[test]
-fn vanilla_item_physics_uses_collision_adjusted_vertical_velocity_on_landing() {
+fn vanilla_item_physics_bounces_using_pre_collision_vertical_velocity_on_landing() {
     let mut world = World::new_with_dimension_name(
         uuid::Uuid::new_v4(),
         spinel_registry::dimension_type::DimensionType::OVERWORLD,
@@ -96,7 +97,43 @@ fn vanilla_item_physics_uses_collision_adjusted_vertical_velocity_on_landing() {
     item_entity.movement_tick(&snapshot);
 
     assert!(item_entity.is_on_ground());
-    assert_eq!(item_entity.get_velocity().0.y, 0.0);
+    assert!((item_entity.get_velocity().0.y - 3.332).abs() < 0.000001);
+}
+
+#[test]
+fn vanilla_item_landing_reports_movement_on_the_landing_tick() {
+    let mut world = World::new_with_dimension_name(
+        uuid::Uuid::new_v4(),
+        spinel_registry::dimension_type::DimensionType::OVERWORLD,
+        Identifier::minecraft("overworld"),
+    );
+    world
+        .set_block(BlockPosition::new(0, 63, 0), Block::STONE)
+        .unwrap();
+    let snapshot = world.update_snapshot();
+    let mut item_entity = ItemEntity::new(spinel_registry::ItemStack::of(Material::DIAMOND));
+    item_entity.set_physics(ItemEntityPhysics::VanillaPhysics);
+    item_entity.set_synchronization_mode(EntitySynchronizationMode::VanillaSynchronization);
+    item_entity.assign_world(world.uuid);
+    item_entity.set_position(crate::entity::EntityPosition::new(0.5, 64.5, 0.5, 0.0, 0.0));
+    item_entity.set_velocity(Velocity(Vector3d {
+        x: 0.0,
+        y: -30.0,
+        z: 0.0,
+    }));
+
+    let movement = item_entity
+        .movement_tick(&snapshot)
+        .expect("landing must report movement on the landing tick");
+    let (movement_packet, velocity_packet, _) = movement.into_packets();
+
+    assert!(matches!(
+        movement_packet,
+        Some(EntityMovementPacket::Position(_))
+            | Some(EntityMovementPacket::PositionAndRotation(_))
+            | Some(EntityMovementPacket::PositionSync(_))
+    ));
+    assert!(velocity_packet.is_some());
 }
 
 #[test]
