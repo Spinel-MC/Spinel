@@ -1,9 +1,10 @@
 use crate::entity::item::metadata::ItemEntityMeta;
 use crate::entity::metadata::definitions;
-use crate::entity::physics::{EntityMovement, simulate_vanilla_collision};
-use crate::entity::{EntityPosition, GenericEntity};
+use crate::entity::physics::{EntityMovement, EntityMovementPacket, simulate_vanilla_collision};
+use crate::entity::{EntityPosition, EntitySynchronizationMode, GenericEntity};
 use crate::world::{BlockPosition, ChunkPosition, WorldSnapshot};
 use rand::Rng;
+use spinel_core::network::clientbound::play::entity_position::EntityPositionPacket;
 use spinel_core::network::clientbound::play::spawn_entity::SpawnEntityPacket;
 use spinel_network::types::entity_metadata::MetadataValue;
 use spinel_network::types::{Slot, Vector3d, Velocity};
@@ -63,6 +64,8 @@ pub struct ItemEntity {
     previous_on_ground: bool,
     physics: ItemEntityPhysics,
     vanilla_velocity_per_tick: Option<Vector3d>,
+    vanilla_initial_movement_pending: bool,
+    vanilla_initial_movement_on_ground: bool,
     target: Option<Uuid>,
 }
 
@@ -84,6 +87,8 @@ impl ItemEntity {
             previous_on_ground: false,
             physics: ItemEntityPhysics::GenericPhysics,
             vanilla_velocity_per_tick: None,
+            vanilla_initial_movement_pending: false,
+            vanilla_initial_movement_on_ground: false,
             target: None,
         };
         item_entity.set_bounding_box_dimensions(0.25, 0.25, 0.25);
@@ -109,9 +114,19 @@ impl ItemEntity {
 
     pub fn spawn_packet(&self) -> SpawnEntityPacket {
         let mut packet = self.entity.spawn_packet();
-        packet.data = 1;
+        packet.data = 0;
         packet.velocity = self.entity.get_protocol_velocity();
         packet
+    }
+
+    pub(crate) fn movement_before_tick(&mut self) -> Option<EntityMovement> {
+        if let Some(initial_movement) = self.take_initial_vanilla_movement() {
+            return Some(initial_movement);
+        }
+        if self.physics != ItemEntityPhysics::VanillaPhysics {
+            return None;
+        }
+        self.entity.position_movement_before_tick()
     }
 
     pub(crate) fn movement_tick(&mut self, world: &WorldSnapshot) -> Option<EntityMovement> {
@@ -144,7 +159,7 @@ impl ItemEntity {
         }
         if !self.should_vanilla_item_move_this_tick(velocity_per_tick) {
             self.set_vanilla_velocity_per_tick(velocity_per_tick);
-            return None;
+            return self.take_initial_vanilla_movement();
         }
         let collision = simulate_vanilla_collision(
             position_before_movement,
@@ -163,15 +178,12 @@ impl ItemEntity {
             collision.is_on_ground(),
         );
         let moved_velocity_per_tick = collision.get_new_velocity_per_tick().0;
-        let original_velocity_per_tick = collision.get_original_delta().0;
         let next_velocity_per_tick = Vector3d {
             x: moved_velocity_per_tick.x * horizontal_resistance,
-            y: match collision.is_on_ground() && original_velocity_per_tick.y < 0.0 {
-                true => {
-                    original_velocity_per_tick.y
-                        * VANILLA_ITEM_VERTICAL_RESISTANCE
-                        * VANILLA_ITEM_GROUND_BOUNCE
-                }
+            y: match collision.is_on_ground() && moved_velocity_per_tick.y < 0.0 {
+                true => moved_velocity_per_tick.y
+                    * VANILLA_ITEM_VERTICAL_RESISTANCE
+                    * VANILLA_ITEM_GROUND_BOUNCE,
                 false => moved_velocity_per_tick.y * VANILLA_ITEM_VERTICAL_RESISTANCE,
             },
             z: moved_velocity_per_tick.z * horizontal_resistance,
@@ -179,14 +191,14 @@ impl ItemEntity {
         self.set_vanilla_velocity_per_tick(next_velocity_per_tick);
         self.set_on_ground(collision.is_on_ground());
         if position_before_movement == position_after_movement {
-            return None;
+            return self.take_initial_vanilla_movement();
         }
         self.set_position(position_after_movement);
         let has_landed = !self.previous_on_ground && self.entity.is_on_ground();
         if has_landed {
             self.entity.synchronize_next_tick();
         }
-        self.position_movement_before_tick()
+        self.take_initial_vanilla_movement()
     }
 
     pub fn is_pickable(&self) -> bool {
@@ -232,6 +244,27 @@ impl ItemEntity {
     pub fn set_physics(&mut self, physics: ItemEntityPhysics) {
         self.physics = physics;
         self.vanilla_velocity_per_tick = None;
+    }
+
+    pub fn set_synchronization_mode(&mut self, synchronization_mode: EntitySynchronizationMode) {
+        let was_vanilla_synchronization = self.entity.get_synchronization_mode()
+            == EntitySynchronizationMode::VanillaSynchronization;
+        self.entity.set_synchronization_mode(synchronization_mode);
+        if synchronization_mode == EntitySynchronizationMode::VanillaSynchronization
+            && !was_vanilla_synchronization
+        {
+            self.vanilla_initial_movement_pending = true;
+            self.vanilla_initial_movement_on_ground = self.entity.is_on_ground();
+            return;
+        }
+        if synchronization_mode != EntitySynchronizationMode::VanillaSynchronization {
+            self.vanilla_initial_movement_pending = false;
+        }
+    }
+
+    pub fn synchronize_next_tick(&mut self) {
+        self.vanilla_initial_movement_pending = false;
+        self.entity.synchronize_next_tick();
     }
 
     pub(crate) fn set_velocity(&mut self, velocity: Velocity) {
@@ -392,6 +425,26 @@ impl ItemEntity {
 
     pub fn spawn(&mut self) {
         self.spawned_at = Instant::now();
+    }
+
+    pub(crate) fn take_initial_vanilla_movement(&mut self) -> Option<EntityMovement> {
+        if !self.vanilla_initial_movement_pending {
+            return None;
+        }
+        self.vanilla_initial_movement_pending = false;
+        Some(EntityMovement::new(
+            self.get_entity_id(),
+            self.get_position(),
+            Some(EntityMovementPacket::Position(EntityPositionPacket {
+                entity_id: self.get_entity_id().get_value(),
+                delta_x: 0,
+                delta_y: 0,
+                delta_z: 0,
+                on_ground: self.vanilla_initial_movement_on_ground,
+            })),
+            None,
+            None,
+        ))
     }
 }
 

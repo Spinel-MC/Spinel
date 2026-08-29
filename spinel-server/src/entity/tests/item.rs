@@ -20,7 +20,7 @@ fn item_entity_owns_stack_metadata_and_pickup_delay() {
             .get_value(&crate::entity::metadata::definitions::get_item_stack()),
         MetadataValue::Slot(_)
     ));
-    assert_eq!(item_entity.spawn_packet().data, 1);
+    assert_eq!(item_entity.spawn_packet().data, 0);
     let velocity = Velocity(Vector3d {
         x: 1.0,
         y: 2.0,
@@ -75,7 +75,7 @@ fn vanilla_item_physics_applies_gravity_before_movement_and_drag_after_movement(
 }
 
 #[test]
-fn vanilla_item_physics_bounces_using_pre_collision_vertical_velocity_on_landing() {
+fn vanilla_item_physics_stops_vertical_velocity_on_landing() {
     let mut world = World::new_with_dimension_name(
         uuid::Uuid::new_v4(),
         spinel_registry::dimension_type::DimensionType::OVERWORLD,
@@ -97,11 +97,11 @@ fn vanilla_item_physics_bounces_using_pre_collision_vertical_velocity_on_landing
     item_entity.movement_tick(&snapshot);
 
     assert!(item_entity.is_on_ground());
-    assert!((item_entity.get_velocity().0.y - 3.332).abs() < 0.000001);
+    assert_eq!(item_entity.get_velocity().0.y, 0.0);
 }
 
 #[test]
-fn vanilla_item_landing_reports_movement_on_the_landing_tick() {
+fn vanilla_item_landing_reports_movement_before_the_next_physics_tick() {
     let mut world = World::new_with_dimension_name(
         uuid::Uuid::new_v4(),
         spinel_registry::dimension_type::DimensionType::OVERWORLD,
@@ -121,10 +121,13 @@ fn vanilla_item_landing_reports_movement_on_the_landing_tick() {
         y: -30.0,
         z: 0.0,
     }));
+    item_entity.synchronize_next_tick();
 
+    item_entity.movement_before_tick();
+    item_entity.movement_tick(&snapshot);
     let movement = item_entity
-        .movement_tick(&snapshot)
-        .expect("landing must report movement on the landing tick");
+        .movement_before_tick()
+        .expect("landing must report movement before the next physics tick");
     let (movement_packet, velocity_packet, _) = movement.into_packets();
 
     assert!(matches!(
@@ -134,6 +137,41 @@ fn vanilla_item_landing_reports_movement_on_the_landing_tick() {
             | Some(EntityMovementPacket::PositionSync(_))
     ));
     assert!(velocity_packet.is_some());
+}
+
+#[test]
+fn vanilla_item_synchronization_reports_initial_zero_relative_movement() {
+    let mut world = World::new_with_dimension_name(
+        uuid::Uuid::new_v4(),
+        spinel_registry::dimension_type::DimensionType::OVERWORLD,
+        Identifier::minecraft("overworld"),
+    );
+    world
+        .load_chunk(crate::world::ChunkPosition::new(0, 0))
+        .unwrap();
+    let mut item_entity = ItemEntity::new(spinel_registry::ItemStack::of(Material::DIAMOND));
+    item_entity.assign_world(world.uuid);
+    item_entity.set_position(crate::entity::EntityPosition::new(0.5, 64.0, 0.5, 0.0, 0.0));
+    item_entity.set_velocity(Velocity(Vector3d {
+        x: 0.0,
+        y: 4.0,
+        z: 0.0,
+    }));
+    item_entity.set_synchronization_mode(EntitySynchronizationMode::VanillaSynchronization);
+
+    let movement = item_entity
+        .movement_before_tick()
+        .expect("initial Vanilla tracker movement must be reported");
+    let (movement_packet, velocity_packet, _) = movement.into_packets();
+    let Some(EntityMovementPacket::Position(packet)) = movement_packet else {
+        panic!("initial Vanilla item movement must use a position packet");
+    };
+
+    assert_eq!(packet.delta_x, 0);
+    assert_eq!(packet.delta_y, 0);
+    assert_eq!(packet.delta_z, 0);
+    assert!(!packet.on_ground);
+    assert!(velocity_packet.is_none());
 }
 
 #[test]

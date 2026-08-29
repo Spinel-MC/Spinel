@@ -4,8 +4,26 @@ impl World {
         item_stack: spinel_registry::ItemStack,
         position: EntityPosition,
     ) -> Result<EntityId> {
+        self.spawn_item_entity_with_velocity(
+            item_stack,
+            position,
+            Velocity(Vector3d {
+                x: 0.0,
+                y: 0.0,
+                z: 0.0,
+            }),
+        )
+    }
+
+    pub fn spawn_item_entity_with_velocity(
+        &mut self,
+        item_stack: spinel_registry::ItemStack,
+        position: EntityPosition,
+        velocity: Velocity,
+    ) -> Result<EntityId> {
         let mut item_entity = ItemEntity::new(item_stack);
         item_entity.set_position(position);
+        item_entity.set_velocity(velocity);
         item_entity.spawn();
         let entity_id = item_entity.get_entity_id();
         if !self.add_entity(Entity::Item(item_entity)) {

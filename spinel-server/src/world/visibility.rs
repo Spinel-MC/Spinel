@@ -819,6 +819,7 @@ impl GenericEntityViewerSnapshot {
     fn from_item_entity(item_entity: &ItemEntity) -> Self {
         let mut snapshot = Self::from_entity(item_entity);
         snapshot.spawn_packet = item_entity.spawn_packet();
+        snapshot.velocity_packet = None;
         snapshot
     }
 
@@ -941,4 +942,3 @@ fn automatic_visibility_pair_is_allowed(
             .get_view()
             .viewer_rule_allows(viewed_entity.get_entity_id())
 }
-

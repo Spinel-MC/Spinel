@@ -36,6 +36,17 @@ impl World {
         self.tick_weather();
         self.dispatch_world_tick_event();
         let world_snapshot = self.update_snapshot();
+        let pre_tick_item_movements = self
+            .entities
+            .iter_mut()
+            .filter_map(|entity| match entity {
+                Entity::Item(item_entity) => item_entity.movement_before_tick(),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        pre_tick_item_movements
+            .into_iter()
+            .for_each(|movement| self.apply_entity_movement(movement));
         self.process_player_vanilla_item_pickups();
         let mut player_addresses = Vec::new();
         let mut entity_touches = Vec::new();
