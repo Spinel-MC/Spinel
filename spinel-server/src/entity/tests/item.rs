@@ -130,12 +130,11 @@ fn vanilla_item_landing_reports_movement_before_the_next_physics_tick() {
         .expect("landing must report movement before the next physics tick");
     let (movement_packet, velocity_packet, _) = movement.into_packets();
 
-    assert!(matches!(
-        movement_packet,
-        Some(EntityMovementPacket::Position(_))
-            | Some(EntityMovementPacket::PositionAndRotation(_))
-            | Some(EntityMovementPacket::PositionSync(_))
-    ));
+    let Some(EntityMovementPacket::PositionSync(packet)) = movement_packet else {
+        panic!("landing must use Vanilla position synchronization");
+    };
+    assert!(packet.on_ground);
+    assert_eq!(packet.delta.y, 0.0);
     assert!(velocity_packet.is_some());
 }
 

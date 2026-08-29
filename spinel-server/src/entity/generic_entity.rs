@@ -4755,7 +4755,12 @@ impl GenericEntity {
         &mut self,
         timing: MovementSynchronizationTiming,
     ) -> Option<EntityMovement> {
-        if self.state.get_position() == self.synchronization.get_last_position() {
+        let position_is_unchanged =
+            self.state.get_position() == self.synchronization.get_last_position();
+        let vanilla_ground_state_changed = self.synchronization.get_mode()
+            == EntitySynchronizationMode::VanillaSynchronization
+            && self.on_ground != self.synchronization.get_last_on_ground();
+        if position_is_unchanged && !vanilla_ground_state_changed {
             return None;
         }
         if self.synchronization.uses_vanilla_movement_sync() {
@@ -4787,6 +4792,7 @@ impl GenericEntity {
             last_synced_position,
             self.state.get_position(),
             self.on_ground,
+            self.synchronization.get_last_on_ground(),
             self.synchronization.get_mode(),
             self.state.get_entity_type(),
             self.get_protocol_velocity().0,
@@ -4827,6 +4833,7 @@ impl GenericEntity {
             last_synced_position,
             self.state.get_position(),
             self.on_ground,
+            self.synchronization.get_last_on_ground(),
             self.synchronization.get_mode(),
             self.state.get_entity_type(),
             self.get_protocol_velocity().0,
@@ -4837,8 +4844,14 @@ impl GenericEntity {
             (_, true) => Some(self.get_head_look_packet()),
             _ => None,
         };
+        let sends_position_synchronization =
+            matches!(&packet, EntityMovementPacket::PositionSync(_));
         self.synchronization
             .record_vanilla_movement_position(self.state.get_ticks(), self.state.get_position());
+        if sends_position_synchronization {
+            self.synchronization
+                .record_vanilla_on_ground(self.on_ground);
+        }
         let velocity = self.get_protocol_velocity();
         let velocity_packet = (self.state.get_entity_type().tracks_deltas()
             && self
@@ -4868,7 +4881,8 @@ impl GenericEntity {
     }
 
     pub fn set_synchronization_mode(&mut self, synchronization_mode: EntitySynchronizationMode) {
-        self.synchronization.set_mode(synchronization_mode);
+        self.synchronization
+            .set_mode(synchronization_mode, self.on_ground);
     }
 
     pub fn synchronize_next_tick(&mut self) {

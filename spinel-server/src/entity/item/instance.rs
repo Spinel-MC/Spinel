@@ -181,9 +181,11 @@ impl ItemEntity {
         let next_velocity_per_tick = Vector3d {
             x: moved_velocity_per_tick.x * horizontal_resistance,
             y: match collision.is_on_ground() && moved_velocity_per_tick.y < 0.0 {
-                true => moved_velocity_per_tick.y
-                    * VANILLA_ITEM_VERTICAL_RESISTANCE
-                    * VANILLA_ITEM_GROUND_BOUNCE,
+                true => {
+                    moved_velocity_per_tick.y
+                        * VANILLA_ITEM_VERTICAL_RESISTANCE
+                        * VANILLA_ITEM_GROUND_BOUNCE
+                }
                 false => moved_velocity_per_tick.y * VANILLA_ITEM_VERTICAL_RESISTANCE,
             },
             z: moved_velocity_per_tick.z * horizontal_resistance,

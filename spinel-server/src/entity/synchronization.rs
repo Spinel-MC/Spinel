@@ -13,6 +13,7 @@ pub enum EntitySynchronizationMode {
 pub(crate) struct EntitySynchronization {
     last_position: EntityPosition,
     last_velocity: Velocity,
+    last_on_ground: bool,
     interval_ticks: u64,
     next_tick: u64,
     mode: EntitySynchronizationMode,
@@ -27,6 +28,7 @@ impl EntitySynchronization {
                 y: 0.0,
                 z: 0.0,
             }),
+            last_on_ground: false,
             interval_ticks: DEFAULT_ENTITY_SYNCHRONIZATION_TICKS,
             next_tick: DEFAULT_ENTITY_SYNCHRONIZATION_TICKS,
             mode: EntitySynchronizationMode::GenericSynchronization,
@@ -45,8 +47,9 @@ impl EntitySynchronization {
         self.mode
     }
 
-    pub(crate) fn set_mode(&mut self, mode: EntitySynchronizationMode) {
+    pub(crate) fn set_mode(&mut self, mode: EntitySynchronizationMode, is_on_ground: bool) {
         self.mode = mode;
+        self.last_on_ground = is_on_ground;
     }
 
     pub(crate) fn synchronize_next_tick(&mut self) {
@@ -71,6 +74,14 @@ impl EntitySynchronization {
 
     pub(crate) const fn get_last_position(&self) -> EntityPosition {
         self.last_position
+    }
+
+    pub(crate) const fn get_last_on_ground(&self) -> bool {
+        self.last_on_ground
+    }
+
+    pub(crate) fn record_vanilla_on_ground(&mut self, is_on_ground: bool) {
+        self.last_on_ground = is_on_ground;
     }
 
     pub(crate) fn record_position(&mut self, position: EntityPosition) {
@@ -115,6 +126,7 @@ impl EntitySynchronization {
     ) -> EntityPositionSyncPacket {
         self.last_position = position;
         self.last_velocity = velocity;
+        self.last_on_ground = on_ground;
         self.next_tick = current_tick.saturating_add(self.interval_ticks);
         EntityPositionSyncPacket {
             entity_id: entity_id.get_value(),

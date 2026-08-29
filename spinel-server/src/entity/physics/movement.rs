@@ -68,6 +68,7 @@ impl EntityMovementPacket {
         previous_position: EntityPosition,
         position: EntityPosition,
         is_on_ground: bool,
+        last_on_ground: bool,
         synchronization_mode: EntitySynchronizationMode,
         entity_type: EntityType,
         protocol_velocity: Vector3d,
@@ -75,8 +76,11 @@ impl EntityMovementPacket {
         let distance_x = (position.get_x() - previous_position.get_x()).abs();
         let distance_y = (position.get_y() - previous_position.get_y()).abs();
         let distance_z = (position.get_z() - previous_position.get_z()).abs();
-        let requires_teleport = distance_x > 8.0 || distance_y > 8.0 || distance_z > 8.0;
-        if requires_teleport {
+        let requires_large_movement = distance_x > 8.0 || distance_y > 8.0 || distance_z > 8.0;
+        let requires_vanilla_position_sync = synchronization_mode
+            == EntitySynchronizationMode::VanillaSynchronization
+            && is_on_ground != last_on_ground;
+        if requires_large_movement || requires_vanilla_position_sync {
             return match synchronization_mode {
                 EntitySynchronizationMode::GenericSynchronization => {
                     Self::Teleport(EntityTeleportPacket {
