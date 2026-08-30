@@ -9,9 +9,10 @@ use spinel_core::network::clientbound::play::entity_sound_effect::EntitySoundEff
 use spinel_core::network::clientbound::play::entity_status::EntityStatusPacket;
 use spinel_macros::fn_event_listener;
 use spinel_network::types::Identifier;
+use spinel_network::types::sound::SoundEvent;
 use spinel_network::{ConnectionState, DataType};
 use spinel_registry::damage_type::DamageType;
-use spinel_registry::{EntityType, Registries};
+use spinel_registry::{BuiltinSoundEvent, EntityType, Registries};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -277,6 +278,110 @@ fn lethal_world_damage_runs_living_death_after_damage_and_sound_packets() {
             EntityStatusPacket::get_id(),
         ]
     );
+    let sound_payload = viewer_client
+        .queued_outbound_packet_payloads()
+        .into_iter()
+        .find_map(|(packet_id, payload)| {
+            (packet_id == EntitySoundEffectPacket::get_id()).then_some(payload)
+        })
+        .unwrap();
+    let sound_packet = EntitySoundEffectPacket::decode(&mut sound_payload.as_slice()).unwrap();
+    assert_eq!(
+        sound_packet.sound_event.0,
+        SoundEvent::Id(BuiltinSoundEvent::ENTITY_GENERIC_DEATH.id())
+    );
+}
+
+#[test]
+fn world_damage_entity_applies_base_living_hurt_knockback_from_damage_source() {
+    let mut world = World::new_with_dimension_name(
+        uuid::Uuid::new_v4(),
+        spinel_registry::dimension_type::DimensionType::OVERWORLD,
+        Identifier::minecraft("overworld"),
+    );
+    let mut attacker = LivingEntity::new(EntityType::PLAYER);
+    attacker.set_position(EntityPosition::new(0.0, 64.0, 1.0, 0.0, 0.0));
+    let attacker_id = attacker.get_entity_id();
+    let mut target = positioned_living_entity();
+    target.set_on_ground(true);
+    let target_id = target.get_entity_id();
+    world.add_entity(Entity::Living(attacker));
+    world.add_entity(Entity::Living(target));
+
+    assert!(
+        world
+            .damage_entity(
+                &Registries::new_vanilla(),
+                target_id,
+                Damage::new(DamageType::MOB_ATTACK, 1.0)
+                    .with_attacker(attacker_id)
+                    .with_source(attacker_id)
+                    .without_animation(),
+            )
+            .unwrap()
+    );
+
+    let target_velocity = world
+        .get_entity(target_id)
+        .and_then(|entity| match entity {
+            Entity::Living(entity) => Some(entity.get_velocity()),
+            Entity::Creature(_)
+            | Entity::ExperienceOrb(_)
+            | Entity::Generic(_)
+            | Entity::Item(_)
+            | Entity::Player(_)
+            | Entity::Projectile(_) => None,
+        })
+        .unwrap();
+    assert!(target_velocity.0.x > 0.0);
+    assert!(target_velocity.0.y > 0.0);
+}
+
+#[test]
+fn world_damage_entity_can_skip_base_living_hurt_knockback() {
+    let mut world = World::new_with_dimension_name(
+        uuid::Uuid::new_v4(),
+        spinel_registry::dimension_type::DimensionType::OVERWORLD,
+        Identifier::minecraft("overworld"),
+    );
+    let mut attacker = LivingEntity::new(EntityType::PLAYER);
+    attacker.set_position(EntityPosition::new(0.0, 64.0, 1.0, 0.0, 0.0));
+    let attacker_id = attacker.get_entity_id();
+    let mut target = positioned_living_entity();
+    target.set_on_ground(true);
+    let target_id = target.get_entity_id();
+    world.add_entity(Entity::Living(attacker));
+    world.add_entity(Entity::Living(target));
+
+    assert!(
+        world
+            .damage_entity(
+                &Registries::new_vanilla(),
+                target_id,
+                Damage::new(DamageType::MOB_ATTACK, 1.0)
+                    .with_attacker(attacker_id)
+                    .with_source(attacker_id)
+                    .without_animation()
+                    .without_knockback(),
+            )
+            .unwrap()
+    );
+
+    let target_velocity = world
+        .get_entity(target_id)
+        .and_then(|entity| match entity {
+            Entity::Living(entity) => Some(entity.get_velocity()),
+            Entity::Creature(_)
+            | Entity::ExperienceOrb(_)
+            | Entity::Generic(_)
+            | Entity::Item(_)
+            | Entity::Player(_)
+            | Entity::Projectile(_) => None,
+        })
+        .unwrap();
+    assert_eq!(target_velocity.0.x, 0.0);
+    assert_eq!(target_velocity.0.y, 0.0);
+    assert_eq!(target_velocity.0.z, 0.0);
 }
 
 fn server_with_living_entity() -> MinecraftServer {

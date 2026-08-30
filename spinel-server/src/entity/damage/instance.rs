@@ -15,7 +15,9 @@ pub struct Damage {
     source_position: Option<Vector3d>,
     amount: f32,
     sound: Option<SoundEvent>,
+    sound_override: bool,
     should_animate: bool,
+    should_apply_knockback: bool,
     resolved_type: Option<DamageType>,
     tag_handler: TagHandler,
 }
@@ -29,7 +31,9 @@ impl Damage {
             source_position: None,
             amount,
             sound: None,
+            sound_override: false,
             should_animate: true,
+            should_apply_knockback: true,
             resolved_type: None,
             tag_handler: TagHandler::new_handler(),
         }
@@ -52,11 +56,17 @@ impl Damage {
 
     pub fn with_sound(mut self, sound: SoundEvent) -> Self {
         self.sound = Some(sound);
+        self.sound_override = true;
         self
     }
 
     pub fn without_animation(mut self) -> Self {
         self.should_animate = false;
+        self
+    }
+
+    pub fn without_knockback(mut self) -> Self {
+        self.should_apply_knockback = false;
         self
     }
 
@@ -114,6 +124,23 @@ impl Damage {
 
     pub fn set_sound(&mut self, sound: Option<SoundEvent>) {
         self.sound = sound;
+        self.sound_override = true;
+    }
+
+    pub const fn has_sound_override(&self) -> bool {
+        self.sound_override
+    }
+
+    pub(crate) fn set_default_sound(&mut self, sound: Option<SoundEvent>) {
+        self.sound = sound;
+    }
+
+    pub const fn should_apply_knockback(&self) -> bool {
+        self.should_apply_knockback
+    }
+
+    pub fn set_should_apply_knockback(&mut self, should_apply_knockback: bool) {
+        self.should_apply_knockback = should_apply_knockback;
     }
 
     pub const fn should_animate(&self) -> bool {

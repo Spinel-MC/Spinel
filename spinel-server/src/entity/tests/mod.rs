@@ -5,6 +5,7 @@ mod entity_view;
 mod generic_entity;
 mod generic_entity_behavior;
 mod item;
+mod living_behavior;
 mod pathfinding;
 mod physics;
 mod projectile;

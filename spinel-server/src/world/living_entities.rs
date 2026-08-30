@@ -192,13 +192,16 @@ impl World {
             return Ok(false);
         }
         if damage.get_sound().is_none() {
-            damage.set_sound(Some(
-                damage.get_default_sound(self.entity_is_player(entity_id)),
-            ));
+            let default_sound = self
+                .entity_hurt_sound(entity_id, &damage)
+                .or_else(|| Some(damage.get_default_sound(self.entity_is_player(entity_id))));
+            damage.set_default_sound(default_sound);
         }
         let Some(damage) = self.dispatch_entity_damage_event(entity_id, damage) else {
             return Ok(false);
         };
+        let should_kill = self.entity_will_die_after_damage(entity_id, &damage);
+        self.apply_entity_hurt_knockback(entity_id, &damage);
         if damage.should_animate() {
             let damage_type_id = damage.damage_type_id(registries).ok_or_else(|| {
                 Error::new(
@@ -226,7 +229,7 @@ impl World {
                 },
             )?;
         }
-        if let Some(sound) = damage.get_sound() {
+        if let Some(sound) = self.entity_damage_sound(entity_id, &damage, should_kill) {
             let sound_source_id = damage_sound_source_id(entity_id, self);
             self.play_entity_sound_except(None, sound, sound_source_id, entity_id, 1.0, 1.0, 0)?;
         }
@@ -996,6 +999,114 @@ impl World {
     fn entity_is_player(&self, entity_id: EntityId) -> bool {
         self.entity_by_id(entity_id)
             .is_some_and(|entity| matches!(entity, Entity::Player(_)))
+    }
+
+    fn entity_hurt_sound(&self, entity_id: EntityId, damage: &Damage) -> Option<SoundEvent> {
+        match self.entity_by_id(entity_id)? {
+            Entity::Creature(entity) => entity.get_hurt_sound(damage),
+            Entity::Living(entity) => entity.get_hurt_sound(damage),
+            Entity::Player(_) => Some(damage.get_default_sound(true)),
+            Entity::ExperienceOrb(_)
+            | Entity::Generic(_)
+            | Entity::Item(_)
+            | Entity::Projectile(_) => None,
+        }
+    }
+
+    fn entity_death_sound(&self, entity_id: EntityId) -> Option<SoundEvent> {
+        match self.entity_by_id(entity_id)? {
+            Entity::Creature(entity) => entity.get_death_sound(),
+            Entity::Living(entity) => entity.get_death_sound(),
+            Entity::ExperienceOrb(_)
+            | Entity::Generic(_)
+            | Entity::Item(_)
+            | Entity::Player(_)
+            | Entity::Projectile(_) => None,
+        }
+    }
+
+    fn entity_damage_sound(
+        &self,
+        entity_id: EntityId,
+        damage: &Damage,
+        should_kill: bool,
+    ) -> Option<SoundEvent> {
+        if damage.has_sound_override() {
+            return damage.get_sound();
+        }
+        if should_kill {
+            return self.entity_death_sound(entity_id);
+        }
+        self.entity_hurt_sound(entity_id, damage)
+    }
+
+    fn entity_will_die_after_damage(&self, entity_id: EntityId, damage: &Damage) -> bool {
+        if damage.get_amount() <= 0.0 {
+            return false;
+        }
+        match self.entity_by_id(entity_id) {
+            Some(Entity::Creature(entity)) => entity.get_health() <= damage.get_amount(),
+            Some(Entity::Living(entity)) => entity.get_health() <= damage.get_amount(),
+            Some(Entity::Player(player)) => {
+                let remaining_damage =
+                    (damage.get_amount() - player.get_additional_hearts()).max(0.0);
+                player.get_health() <= remaining_damage
+            }
+            Some(
+                Entity::ExperienceOrb(_)
+                | Entity::Generic(_)
+                | Entity::Item(_)
+                | Entity::Projectile(_),
+            )
+            | None => false,
+        }
+    }
+
+    fn apply_entity_hurt_knockback(&mut self, entity_id: EntityId, damage: &Damage) {
+        if !damage.should_apply_knockback() {
+            return;
+        }
+        let Some(source_position) = self.damage_source_position(damage) else {
+            return;
+        };
+        let Some(target_position) = self.entity_by_id(entity_id).map(Entity::get_position) else {
+            return;
+        };
+        let knockback_x = source_position.x - target_position.get_x();
+        let knockback_z = source_position.z - target_position.get_z();
+        let Some(entity) = self.entity_by_id_mut(entity_id) else {
+            return;
+        };
+        match entity {
+            Entity::Creature(entity) => {
+                let strength = entity.get_hurt_knockback_strength(damage);
+                entity.take_knockback(strength, knockback_x, knockback_z);
+            }
+            Entity::Living(entity) => {
+                let strength = entity.get_hurt_knockback_strength(damage);
+                entity.take_knockback(strength, knockback_x, knockback_z);
+            }
+            Entity::Player(player) => {
+                player.take_knockback(0.4, knockback_x, knockback_z);
+            }
+            Entity::ExperienceOrb(_)
+            | Entity::Generic(_)
+            | Entity::Item(_)
+            | Entity::Projectile(_) => {}
+        }
+    }
+
+    fn damage_source_position(&self, damage: &Damage) -> Option<Vector3d> {
+        if let Some(source_position) = damage.get_source_position() {
+            return Some(source_position);
+        }
+        let source_id = damage.get_source().or(damage.get_attacker())?;
+        let source_position = self.entity_by_id(source_id)?.get_position();
+        Some(Vector3d {
+            x: source_position.get_x(),
+            y: source_position.get_y(),
+            z: source_position.get_z(),
+        })
     }
 
     fn dispatch_entity_death_event(&mut self, entity_id: EntityId) {

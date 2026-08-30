@@ -17,6 +17,7 @@ use spinel_core::network::clientbound::play::set_equipment::{
 };
 use spinel_core::network::clientbound::play::update_attributes::UpdateAttributesPacket;
 use spinel_network::types::entity_metadata::MetadataValue;
+use spinel_network::types::sound::SoundEvent;
 use spinel_network::types::{Slot, Vector3d, Velocity};
 use spinel_registry::{
     Attribute, EntityBoundingBox, EntityType, ItemStack, MobEffect, RegistryKey,
@@ -25,9 +26,12 @@ use std::io;
 use std::ops::{Deref, DerefMut};
 use uuid::Uuid;
 
+use super::behavior::{DefaultLivingEntityBehavior, LivingEntityBehavior};
+
 pub struct LivingEntity {
     entity: GenericEntity,
     living_state: LivingState,
+    behavior: Box<dyn LivingEntityBehavior>,
 }
 
 impl EquipmentHandler for LivingEntity {
@@ -62,7 +66,24 @@ impl LivingEntity {
         Self {
             entity: GenericEntity::with_uuid(entity_type, uuid),
             living_state: LivingState::new(entity_type),
+            behavior: Box::new(DefaultLivingEntityBehavior),
         }
+    }
+
+    pub fn set_behavior(&mut self, behavior: impl LivingEntityBehavior + 'static) {
+        self.behavior = Box::new(behavior);
+    }
+
+    pub fn get_hurt_sound(&self, damage: &Damage) -> Option<SoundEvent> {
+        self.behavior.get_hurt_sound(damage)
+    }
+
+    pub fn get_death_sound(&self) -> Option<SoundEvent> {
+        self.behavior.get_death_sound()
+    }
+
+    pub fn get_hurt_knockback_strength(&self, damage: &Damage) -> f32 {
+        self.behavior.get_hurt_knockback_strength(damage)
     }
 
     pub const fn get_entity(&self) -> &GenericEntity {

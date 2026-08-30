@@ -47,7 +47,8 @@ pub use identity::{EntityId, EntityIdentity, EntityPointers};
 pub use item::{ItemEntity, ItemEntityMeta, ItemEntityPhysics};
 pub(crate) use leash::EntityLeash;
 pub use living::{
-    EntityAttributeState, LivingAttributes, LivingEntity, LivingState, TimedPotionEffect,
+    DefaultLivingEntityBehavior, EntityAttributeState, LivingAttributes, LivingEntity,
+    LivingEntityBehavior, LivingState, TimedPotionEffect,
 };
 pub use player::PlayerSpawnPoint;
 pub use player::{Player, PlayerHand};
