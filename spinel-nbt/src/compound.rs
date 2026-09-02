@@ -76,6 +76,16 @@ impl NbtCompound {
     where
         R: Read,
     {
+        Self::deserialize_content_at(reader, 0)
+    }
+
+    pub(crate) fn deserialize_content_at<R>(
+        reader: &mut NbtReadHelper<R>,
+        depth: usize,
+    ) -> Result<Self, Error>
+    where
+        R: Read,
+    {
         let mut compound = Self::new();
         loop {
             let tag_id = reader.get_u8_be()?;
@@ -84,7 +94,7 @@ impl NbtCompound {
             }
 
             let name = get_nbt_string(reader)?;
-            let tag = Nbt::deserialize_data(reader, tag_id)?;
+            let tag = Nbt::deserialize_data_at(reader, tag_id, depth)?;
             compound.insert(name, tag);
         }
         Ok(compound)

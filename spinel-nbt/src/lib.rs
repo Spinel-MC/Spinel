@@ -47,6 +47,7 @@ pub enum Error {
     Incomplete(io::Error),
     NegativeLength(i32),
     LargeLength(usize),
+    MaxDepthExceeded,
 }
 
 impl Display for Error {
@@ -64,6 +65,7 @@ impl Display for Error {
             Error::Incomplete(e) => write!(f, "NBT reading was cut short: {}", e),
             Error::NegativeLength(len) => write!(f, "Negative list length: {}", len),
             Error::LargeLength(len) => write!(f, "Length too large: {}", len),
+            Error::MaxDepthExceeded => write!(f, "NBT nesting depth exceeded the limit"),
         }
     }
 }
