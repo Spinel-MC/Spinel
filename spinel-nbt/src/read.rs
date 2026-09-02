@@ -28,6 +28,17 @@ impl Nbt {
         reader: &mut NbtReadHelper<R>,
         tag_id: u8,
     ) -> Result<Nbt, Error> {
+        Self::deserialize_data_at(reader, tag_id, 0)
+    }
+
+    pub(crate) fn deserialize_data_at<R: Read>(
+        reader: &mut NbtReadHelper<R>,
+        tag_id: u8,
+        depth: usize,
+    ) -> Result<Nbt, Error> {
+        if depth > MAX_DEPTH {
+            return Err(Error::MaxDepthExceeded);
+        }
         match tag_id {
             END_ID => Ok(Nbt::End),
             BYTE_ID => Ok(Nbt::Byte(reader.get_i8_be()?)),
@@ -38,8 +49,11 @@ impl Nbt {
             DOUBLE_ID => Ok(Nbt::Double(reader.get_f64_be()?)),
             BYTE_ARRAY_ID => read_byte_array(reader),
             STRING_ID => Ok(Nbt::String(get_nbt_string(reader)?)),
-            LIST_ID => read_list(reader),
-            COMPOUND_ID => Ok(Nbt::Compound(NbtCompound::deserialize_content(reader)?)),
+            LIST_ID => read_list(reader, depth),
+            COMPOUND_ID => Ok(Nbt::Compound(NbtCompound::deserialize_content_at(
+                reader,
+                depth + 1,
+            )?)),
             INT_ARRAY_ID => read_int_array(reader),
             LONG_ARRAY_ID => read_long_array(reader),
             _ => Err(Error::UnknownTagId(tag_id)),
@@ -74,6 +88,17 @@ fn checked_len(len: i32) -> Result<usize, Error> {
     Ok(len as usize)
 }
 
+/// Maximum nesting depth for NBT compounds and lists. Vanilla Minecraft caps
+/// NBT nesting at 512; this bounds the recursion in `deserialize_data_at` so a
+/// crafted blob of nested compounds/lists cannot overflow the stack.
+const MAX_DEPTH: usize = 512;
+
+/// Upper bound on how many elements to pre-allocate for a collection before any
+/// have been read. The declared length is untrusted, so it must not size an
+/// allocation directly; the read loops still grow the collection as real bytes
+/// arrive and stop at end-of-input.
+const PREALLOC_CAP: usize = 4096;
+
 fn skip_array<R: Read>(reader: &mut NbtReadHelper<R>, scale: u64) -> Result<(), Error> {
     let len = checked_len(reader.get_i32_be()?)?;
     reader.skip_bytes(len as u64 * scale)
@@ -93,19 +118,19 @@ fn read_byte_array<R: Read>(reader: &mut NbtReadHelper<R>) -> Result<Nbt, Error>
     Ok(Nbt::ByteArray(reader.read_boxed_slice(len)?))
 }
 
-fn read_list<R: Read>(reader: &mut NbtReadHelper<R>) -> Result<Nbt, Error> {
+fn read_list<R: Read>(reader: &mut NbtReadHelper<R>, depth: usize) -> Result<Nbt, Error> {
     let list_type_id = reader.get_u8_be()?;
     let len = checked_len(reader.get_i32_be()?)?;
-    let mut list = Vec::with_capacity(len);
+    let mut list = Vec::with_capacity(len.min(PREALLOC_CAP));
     for _ in 0..len {
-        list.push(Nbt::deserialize_data(reader, list_type_id)?);
+        list.push(Nbt::deserialize_data_at(reader, list_type_id, depth + 1)?);
     }
     Ok(Nbt::List(list.into_boxed_slice()))
 }
 
 fn read_int_array<R: Read>(reader: &mut NbtReadHelper<R>) -> Result<Nbt, Error> {
     let len = checked_len(reader.get_i32_be()?)?;
-    let mut int_array = Vec::with_capacity(len);
+    let mut int_array = Vec::with_capacity(len.min(PREALLOC_CAP));
     for _ in 0..len {
         int_array.push(reader.get_i32_be()?);
     }
@@ -114,7 +139,7 @@ fn read_int_array<R: Read>(reader: &mut NbtReadHelper<R>) -> Result<Nbt, Error> 
 
 fn read_long_array<R: Read>(reader: &mut NbtReadHelper<R>) -> Result<Nbt, Error> {
     let len = checked_len(reader.get_i32_be()?)?;
-    let mut long_array = Vec::with_capacity(len);
+    let mut long_array = Vec::with_capacity(len.min(PREALLOC_CAP));
     for _ in 0..len {
         long_array.push(reader.get_i64_be()?);
     }

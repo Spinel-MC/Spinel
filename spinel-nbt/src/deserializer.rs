@@ -84,10 +84,21 @@ impl<R: Read> NbtReadHelper<R> {
     }
 
     pub fn read_boxed_slice(&mut self, count: usize) -> Result<Box<[u8]>, Error> {
-        let mut buf = vec![0u8; count];
-        self.reader
-            .read_exact(&mut buf)
+        // count is untrusted (a length from the wire); do not pre-allocate it
+        // directly. Read through a bounded Take so the buffer grows to the bytes
+        // actually present and a bogus length can't request gigabytes up front.
+        let mut buf = Vec::new();
+        let n = self
+            .reader
+            .by_ref()
+            .take(count as u64)
+            .read_to_end(&mut buf)
             .map_err(Error::Incomplete)?;
+        if n != count {
+            return Err(Error::Incomplete(std::io::Error::from(
+                std::io::ErrorKind::UnexpectedEof,
+            )));
+        }
         Ok(buf.into())
     }
 }
