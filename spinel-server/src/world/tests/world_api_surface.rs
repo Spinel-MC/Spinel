@@ -541,6 +541,52 @@ fn world_play_sound_except_sends_positioned_sound_to_all_but_excluded_player() {
 }
 
 #[test]
+fn world_play_sound_generates_a_seeded_positioned_sound_packet() {
+    let mut world = World::new_with_dimension_name(
+        uuid::Uuid::new_v4(),
+        spinel_registry::dimension_type::DimensionType::OVERWORLD,
+        Identifier::minecraft("overworld"),
+    );
+    let mut client = test_client();
+    client.state = ConnectionState::Play;
+    client.enable_outbound_packet_queue();
+    let mut player = Player::new(
+        Uuid::new_v4(),
+        "Viewer".to_string(),
+        0,
+        SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 25565),
+    );
+    player.set_client(&mut client);
+    player.mark_entered_world();
+    world.add_entity(Entity::Player(player));
+    world.set_sound_random_seed(42);
+
+    world
+        .play_sound(
+            SoundEvent::Id(2),
+            7,
+            EntityPosition::new(1.25, 65.0, -3.5, 0.0, 0.0),
+            0.75,
+            1.25,
+        )
+        .unwrap();
+
+    let (_, payload) = client
+        .queued_outbound_packet_payloads()
+        .into_iter()
+        .next()
+        .unwrap();
+    let packet = SoundEffectPacket::decode(&mut payload.as_slice()).unwrap();
+    assert_eq!(packet.source_id, 7);
+    assert_eq!(packet.position.x, 1.25);
+    assert_eq!(packet.position.y, 65.0);
+    assert_eq!(packet.position.z, -3.5);
+    assert_eq!(packet.volume, 0.75);
+    assert_eq!(packet.pitch, 1.25);
+    assert_ne!(packet.seed, 0);
+}
+
+#[test]
 fn world_play_sound_except_emitter_delegates_self_emitter_per_player() {
     let mut world = World::new_with_dimension_name(
         uuid::Uuid::new_v4(),

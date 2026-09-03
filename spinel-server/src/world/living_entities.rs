@@ -1015,7 +1015,7 @@ impl World {
         match self.entity_by_id(entity_id)? {
             Entity::Creature(entity) => entity.get_hurt_sound(damage),
             Entity::Living(entity) => entity.get_hurt_sound(damage),
-            Entity::Player(_) => Some(damage.get_default_sound(true)),
+            Entity::Player(player) => player.get_hurt_sound(damage),
             Entity::ExperienceOrb(_)
             | Entity::Generic(_)
             | Entity::Item(_)
@@ -1027,10 +1027,10 @@ impl World {
         match self.entity_by_id(entity_id)? {
             Entity::Creature(entity) => entity.get_death_sound(),
             Entity::Living(entity) => entity.get_death_sound(),
+            Entity::Player(player) => player.get_death_sound(),
             Entity::ExperienceOrb(_)
             | Entity::Generic(_)
             | Entity::Item(_)
-            | Entity::Player(_)
             | Entity::Projectile(_) => None,
         }
     }
@@ -1112,7 +1112,8 @@ impl World {
                 entity.take_knockback(strength, knockback_x, knockback_z);
             }
             Entity::Player(player) => {
-                player.take_knockback(0.4, knockback_x, knockback_z);
+                let strength = player.get_hurt_knockback_strength(damage);
+                player.take_knockback(strength, knockback_x, knockback_z);
             }
             Entity::ExperienceOrb(_)
             | Entity::Generic(_)

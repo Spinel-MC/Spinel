@@ -29,3 +29,25 @@ pub trait LivingEntityBehavior: Send {
 pub struct DefaultLivingEntityBehavior;
 
 impl LivingEntityBehavior for DefaultLivingEntityBehavior {}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct DefaultPlayerEntityBehavior;
+
+impl LivingEntityBehavior for DefaultPlayerEntityBehavior {
+    fn get_hurt_sound(&self, damage: &Damage) -> Option<SoundEvent> {
+        Some(damage.get_default_sound(true))
+    }
+
+    fn get_death_sound(&self) -> Option<SoundEvent> {
+        Some(SoundEvent::ENTITY_PLAYER_DEATH)
+    }
+
+    fn get_voice_pitch(
+        &self,
+        _is_baby: bool,
+        _first_random_sample: f32,
+        _second_random_sample: f32,
+    ) -> f32 {
+        1.0
+    }
+}

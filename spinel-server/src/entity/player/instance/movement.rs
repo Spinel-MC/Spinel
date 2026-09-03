@@ -112,6 +112,25 @@ impl Player {
         self.on_ground = on_ground;
     }
 
+    pub const fn get_fall_distance(&self) -> f64 {
+        self.fall_distance
+    }
+
+    pub fn set_fall_distance(&mut self, fall_distance: f64) {
+        self.fall_distance = fall_distance.max(0.0);
+    }
+
+    pub fn add_fall_distance(&mut self, fall_distance: f64) {
+        if fall_distance <= 0.0 {
+            return;
+        }
+        self.fall_distance += fall_distance;
+    }
+
+    pub fn reset_fall_distance(&mut self) {
+        self.fall_distance = 0.0;
+    }
+
     pub(crate) fn refresh_on_ground(&mut self, on_ground: bool) -> bool {
         self.on_ground = on_ground;
         let player_is_airborne = !self.on_ground;

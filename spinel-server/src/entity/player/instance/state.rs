@@ -9,8 +9,9 @@ use crate::entity::player::input::PlayerInputs;
 use crate::entity::player::position::PlayerPosition;
 use crate::entity::player::skin::PlayerSkin;
 use crate::entity::{
-    EntityCollisionRules, EntityId, EntityLeash, EntityPosition, EntitySynchronization, EntityView,
-    EquipmentSlot, LivingState, PlayerSpawnPoint,
+    DefaultPlayerEntityBehavior, EntityCollisionRules, EntityId, EntityLeash, EntityPosition,
+    EntitySynchronization, EntityView, EquipmentSlot, LivingEntityBehavior, LivingState,
+    PlayerSpawnPoint,
 };
 use crate::inventory::{ClickPreprocessor, Inventory, PlayerInventory};
 use crate::permission::{PermissionHandler, PermissionSet};
@@ -19,7 +20,7 @@ use spinel_core::entity::game_mode::GameMode;
 use spinel_nbt::{TagHandler, Taggable};
 use spinel_network::types::{ClientInformation, Identifier, Vector3d, Velocity};
 use spinel_registry::dimension_type::DimensionType;
-use spinel_registry::{EntityType, ItemStack, RegistryKey};
+use spinel_registry::{EntityType, ItemStack, Material, RegistryKey};
 use spinel_utils::component::text::TextComponent;
 use spinel_utils::random::VanillaLegacyRandomSource;
 use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
@@ -56,7 +57,10 @@ pub struct Player {
     pub(super) world_name: Option<Identifier>,
     pub(super) hardcore: bool,
     pub(in crate::entity::player) living: LivingState,
+    pub(in crate::entity::player) behavior: Box<dyn LivingEntityBehavior>,
     pub(super) random: VanillaLegacyRandomSource,
+    pub(in crate::entity::player) attack_strength_ticker: u64,
+    pub(in crate::entity::player) last_attack_material: Option<Material>,
     pub(super) food: i32,
     pub(super) food_saturation: f32,
     pub(super) death_location: Option<PlayerDeathLocation>,
@@ -94,6 +98,7 @@ pub struct Player {
     pub(super) tag_handler: TagHandler,
     pub(super) has_entered_world: bool,
     pub(super) on_ground: bool,
+    pub(in crate::entity::player) fall_distance: f64,
     pub(super) is_ordinary_on_fire: bool,
     pub(super) has_visual_fire: bool,
     pub(super) aerodynamics: EntityAerodynamics,
@@ -167,7 +172,10 @@ impl Player {
             world_name: None,
             hardcore: false,
             living: LivingState::new(EntityType::PLAYER),
+            behavior: Box::new(DefaultPlayerEntityBehavior),
             random: VanillaLegacyRandomSource::from_random_seed(),
+            attack_strength_ticker: u64::MAX,
+            last_attack_material: None,
             food: 20,
             food_saturation: 5.0,
             death_location: None,
@@ -215,6 +223,7 @@ impl Player {
             tag_handler: TagHandler::new_handler(),
             has_entered_world: false,
             on_ground: false,
+            fall_distance: 0.0,
             is_ordinary_on_fire: false,
             has_visual_fire: false,
             aerodynamics: EntityAerodynamics::new(

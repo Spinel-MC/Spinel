@@ -27,6 +27,7 @@ impl Player {
     }
 
     pub(crate) fn tick(&mut self) -> Option<crate::entity::player::PlayerItemUseCompletion> {
+        self.tick_attack_strength();
         self.process_scheduler_tick_start();
         let _ = self.sync_dirty_player_inventory_slots();
         let item_use_completion = self.tick_item_use();

@@ -305,6 +305,57 @@ fn lethal_world_damage_runs_living_death_after_damage_and_sound_packets() {
 }
 
 #[test]
+fn lethal_world_damage_uses_player_living_behavior_for_death_sound() {
+    let mut world = World::new_with_dimension_name(
+        uuid::Uuid::new_v4(),
+        spinel_registry::dimension_type::DimensionType::OVERWORLD,
+        Identifier::minecraft("overworld"),
+    );
+    let mut viewer_client = queued_client();
+    let mut viewer = Player::new(
+        Uuid::new_v4(),
+        "PlayerDeathViewer".to_owned(),
+        0,
+        SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), viewer_client.addr.port()),
+    );
+    viewer.set_client(&mut viewer_client);
+    viewer.mark_entered_world();
+    viewer.mark_chunk_sent_to_client(PlayerChunk::new(0, 0));
+    let target = Player::new(
+        Uuid::new_v4(),
+        "DamagePlayer".to_owned(),
+        0,
+        SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 25566),
+    );
+    let target_id = target.get_entity_id();
+    world.add_entity(Entity::Player(target));
+    world.add_entity(Entity::Player(viewer));
+    world.process_pending_entity_visibility_refreshes().unwrap();
+    viewer_client.discard_queued_outbound_packets();
+
+    assert!(
+        world
+            .damage_entity(
+                &Registries::new_vanilla(),
+                target_id,
+                Damage::new(DamageType::GENERIC, 20.0),
+            )
+            .unwrap()
+    );
+
+    let sound_payload = viewer_client
+        .queued_outbound_packet_payloads()
+        .into_iter()
+        .find_map(|(packet_id, payload)| {
+            (packet_id == EntitySoundEffectPacket::get_id()).then_some(payload)
+        })
+        .unwrap();
+    let sound_packet = EntitySoundEffectPacket::decode(&mut sound_payload.as_slice()).unwrap();
+    assert_eq!(sound_packet.sound_event.0, SoundEvent::ENTITY_PLAYER_DEATH);
+    assert_eq!(sound_packet.entity_id, target_id.get_value() as i32);
+}
+
+#[test]
 fn world_damage_entity_applies_base_living_hurt_knockback_from_damage_source() {
     let mut world = World::new_with_dimension_name(
         uuid::Uuid::new_v4(),

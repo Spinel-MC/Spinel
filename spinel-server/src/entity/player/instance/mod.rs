@@ -1,4 +1,5 @@
 mod abilities;
+mod attack;
 mod chunk_state;
 mod client;
 mod communication;

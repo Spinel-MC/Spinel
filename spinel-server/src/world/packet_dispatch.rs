@@ -73,6 +73,18 @@ impl World {
             })
     }
 
+    pub fn play_sound(
+        &mut self,
+        sound_event: SoundEvent,
+        source_id: i32,
+        position: EntityPosition,
+        volume: f32,
+        pitch: f32,
+    ) -> Result<()> {
+        let seed = self.next_sound_seed();
+        self.play_sound_except(None, sound_event, source_id, position, volume, pitch, seed)
+    }
+
     pub fn play_sound_except_emitter(
         &mut self,
         excluded_player: Option<Uuid>,
