@@ -513,14 +513,13 @@ impl BuildScript {
 
     fn sound_events(&self) -> io::Result<String> {
         let sound_events = sound_entries()?;
-        let constants = sound_events
+        let sound_event_constants = sound_events
             .iter()
             .map(|sound_event| {
                 format!(
-                    "    pub const {}: Self = Self::new({}, Identifier::vanilla_static(\"{}\"));\n",
+                    "    pub const {}: Self = Self::Id({});\n",
                     const_name(&sound_event.name),
-                    sound_event.id,
-                    sound_event.name
+                    sound_event.id
                 )
             })
             .collect::<String>();
@@ -528,9 +527,8 @@ impl BuildScript {
             .iter()
             .map(|sound_event| {
                 format!(
-                    "            {} => Some(Self::{}),\n",
-                    sound_event.id,
-                    const_name(&sound_event.name)
+                    "            {} => Some(Self::new({}, Identifier::vanilla_static(\"{}\"))),\n",
+                    sound_event.id, sound_event.id, sound_event.name
                 )
             })
             .collect::<String>();
@@ -538,14 +536,15 @@ impl BuildScript {
             .iter()
             .map(|sound_event| {
                 format!(
-                    "            \"{}\" => Some(Self::{}),\n",
+                    "            \"{}\" => Some(Self::new({}, Identifier::vanilla_static(\"{}\"))),\n",
                     sound_event.name,
-                    const_name(&sound_event.name)
+                    sound_event.id,
+                    sound_event.name
                 )
             })
             .collect::<String>();
         Ok(format!(
-            "use crate::{{BuiltinSoundEvent, Identifier}};\nimpl BuiltinSoundEvent {{\n{constants}    pub fn from_id(id: i32) -> Option<Self> {{\n        match id {{\n{id_matches}            _ => None,\n        }}\n    }}\n    pub fn from_key(key: &Identifier) -> Option<Self> {{\n        match key.path.as_ref() {{\n{key_matches}            _ => None,\n        }}\n    }}\n}}\n"
+            "use crate::{{BuiltinSoundEvent, Identifier, SoundEvent}};\nimpl SoundEvent {{\n{sound_event_constants}}}\nimpl BuiltinSoundEvent {{\n    pub fn from_id(id: i32) -> Option<Self> {{\n        match id {{\n{id_matches}            _ => None,\n        }}\n    }}\n    pub fn from_key(key: &Identifier) -> Option<Self> {{\n        match key.path.as_ref() {{\n{key_matches}            _ => None,\n        }}\n    }}\n}}\n"
         ))
     }
 

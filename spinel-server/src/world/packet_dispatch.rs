@@ -1,4 +1,14 @@
 impl World {
+    fn next_sound_seed(&mut self) -> i64 {
+        self.thread_safe_random.next_long()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_sound_random_seed(&mut self, seed: i64) {
+        self.thread_safe_random =
+            spinel_utils::random::VanillaThreadSafeLegacyRandomSource::from_seed(seed);
+    }
+
     pub fn send_block_action(
         &mut self,
         position: BlockPosition,

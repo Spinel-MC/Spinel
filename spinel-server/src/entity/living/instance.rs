@@ -22,6 +22,7 @@ use spinel_network::types::{Slot, Vector3d, Velocity};
 use spinel_registry::{
     Attribute, EntityBoundingBox, EntityType, ItemStack, MobEffect, RegistryKey,
 };
+use spinel_utils::random::VanillaLegacyRandomSource;
 use std::io;
 use std::ops::{Deref, DerefMut};
 use uuid::Uuid;
@@ -32,6 +33,7 @@ pub struct LivingEntity {
     entity: GenericEntity,
     living_state: LivingState,
     behavior: Box<dyn LivingEntityBehavior>,
+    random: VanillaLegacyRandomSource,
 }
 
 impl EquipmentHandler for LivingEntity {
@@ -67,7 +69,13 @@ impl LivingEntity {
             entity: GenericEntity::with_uuid(entity_type, uuid),
             living_state: LivingState::new(entity_type),
             behavior: Box::new(DefaultLivingEntityBehavior),
+            random: VanillaLegacyRandomSource::from_random_seed(),
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_random_seed(&mut self, seed: i64) {
+        self.random = VanillaLegacyRandomSource::from_seed(seed);
     }
 
     pub fn set_behavior(&mut self, behavior: impl LivingEntityBehavior + 'static) {
@@ -80,6 +88,14 @@ impl LivingEntity {
 
     pub fn get_death_sound(&self) -> Option<SoundEvent> {
         self.behavior.get_death_sound()
+    }
+
+    pub fn get_voice_pitch(&mut self) -> f32 {
+        let is_baby = self.is_baby();
+        let first_random_sample = self.random.next_float();
+        let second_random_sample = self.random.next_float();
+        self.behavior
+            .get_voice_pitch(is_baby, first_random_sample, second_random_sample)
     }
 
     pub fn get_hurt_knockback_strength(&self, damage: &Damage) -> f32 {

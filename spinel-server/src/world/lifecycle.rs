@@ -113,6 +113,7 @@ impl World {
             scheduler: WorldScheduler::default(),
             event_node: WorldEventNode::default(),
             event_dispatcher: None,
+            thread_safe_random: spinel_utils::random::VanillaThreadSafeLegacyRandomSource::from_random_seed(),
         }
     }
 

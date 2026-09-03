@@ -2,14 +2,7 @@ use crate::data_type::DataType;
 use crate::types::var_int::VarIntWrapper;
 use std::io::{self, Read, Write};
 
-#[derive(Debug, Clone, PartialEq)]
-pub enum SoundEvent {
-    Id(i32),
-    Named {
-        name: String,
-        fixed_range: Option<f32>,
-    },
-}
+pub use spinel_registry::SoundEvent;
 
 impl DataType for SoundEvent {
     fn encode<W: Write>(&self, w: &mut W) -> io::Result<()> {

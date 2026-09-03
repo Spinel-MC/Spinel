@@ -21,6 +21,7 @@ use spinel_network::types::{ClientInformation, Identifier, Vector3d, Velocity};
 use spinel_registry::dimension_type::DimensionType;
 use spinel_registry::{EntityType, ItemStack, RegistryKey};
 use spinel_utils::component::text::TextComponent;
+use spinel_utils::random::VanillaLegacyRandomSource;
 use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
 use std::net::SocketAddr;
 use uuid::Uuid;
@@ -55,6 +56,7 @@ pub struct Player {
     pub(super) world_name: Option<Identifier>,
     pub(super) hardcore: bool,
     pub(in crate::entity::player) living: LivingState,
+    pub(super) random: VanillaLegacyRandomSource,
     pub(super) food: i32,
     pub(super) food_saturation: f32,
     pub(super) death_location: Option<PlayerDeathLocation>,
@@ -165,6 +167,7 @@ impl Player {
             world_name: None,
             hardcore: false,
             living: LivingState::new(EntityType::PLAYER),
+            random: VanillaLegacyRandomSource::from_random_seed(),
             food: 20,
             food_saturation: 5.0,
             death_location: None,

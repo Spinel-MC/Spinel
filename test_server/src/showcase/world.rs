@@ -1,6 +1,5 @@
 use spinel::{
     network::types::sound::SoundEvent,
-    registry::BuiltinSoundEvent,
     server::{
         MinecraftServer,
         entity::EntityPosition,
@@ -45,7 +44,7 @@ impl WorldShowcase {
         )?;
         world.play_sound_except(
             None,
-            SoundEvent::Id(BuiltinSoundEvent::BLOCK_NOTE_BLOCK_PLING.id()),
+            SoundEvent::BLOCK_NOTE_BLOCK_PLING,
             0,
             origin,
             1.0,

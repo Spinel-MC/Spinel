@@ -15,6 +15,7 @@ mod packet_queue;
 mod packets;
 mod queued_chunk;
 mod runtime;
+mod sound;
 mod state;
 mod survival;
 mod vehicle;

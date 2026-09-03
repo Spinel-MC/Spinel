@@ -231,7 +231,17 @@ impl World {
         }
         if let Some(sound) = self.entity_damage_sound(entity_id, &damage, should_kill) {
             let sound_source_id = damage_sound_source_id(entity_id, self);
-            self.play_entity_sound_except(None, sound, sound_source_id, entity_id, 1.0, 1.0, 0)?;
+            let sound_pitch = self.entity_damage_sound_pitch(entity_id);
+            let sound_seed = self.next_sound_seed();
+            self.play_entity_sound_except(
+                None,
+                sound,
+                sound_source_id,
+                entity_id,
+                1.0,
+                sound_pitch,
+                sound_seed,
+            )?;
         }
         self.apply_entity_damage(entity_id, damage)?;
         Ok(true)
@@ -1038,6 +1048,21 @@ impl World {
             return self.entity_death_sound(entity_id);
         }
         self.entity_hurt_sound(entity_id, damage)
+    }
+
+    fn entity_damage_sound_pitch(&mut self, entity_id: EntityId) -> f32 {
+        match self.entity_by_id_mut(entity_id) {
+            Some(Entity::Creature(entity)) => entity.get_voice_pitch(),
+            Some(Entity::Living(entity)) => entity.get_voice_pitch(),
+            Some(Entity::Player(player)) => player.get_voice_pitch(),
+            Some(
+                Entity::ExperienceOrb(_)
+                | Entity::Generic(_)
+                | Entity::Item(_)
+                | Entity::Projectile(_),
+            )
+            | None => 1.0,
+        }
     }
 
     fn entity_will_die_after_damage(&self, entity_id: EntityId, damage: &Damage) -> bool {

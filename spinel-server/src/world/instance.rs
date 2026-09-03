@@ -108,6 +108,7 @@ use spinel_registry::{
     EntityBoundingBox, EntityType, ItemStack, MobEffect, Registries, RegistryKey,
 };
 use spinel_utils::component::Component;
+use spinel_utils::random::VanillaThreadSafeLegacyRandomSource;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::{Error, ErrorKind, Result};
@@ -180,6 +181,7 @@ pub struct World {
     scheduler: WorldScheduler,
     event_node: WorldEventNode,
     event_dispatcher: Option<usize>,
+    thread_safe_random: VanillaThreadSafeLegacyRandomSource,
 }
 
 include!("blocks.rs");

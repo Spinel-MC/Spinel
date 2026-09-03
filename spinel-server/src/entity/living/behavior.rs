@@ -1,6 +1,6 @@
 use crate::entity::Damage;
 use spinel_network::types::sound::SoundEvent;
-use spinel_registry::BuiltinSoundEvent;
+use spinel_utils::random::vanilla_voice_pitch;
 
 pub trait LivingEntityBehavior: Send {
     fn get_hurt_sound(&self, damage: &Damage) -> Option<SoundEvent> {
@@ -8,7 +8,16 @@ pub trait LivingEntityBehavior: Send {
     }
 
     fn get_death_sound(&self) -> Option<SoundEvent> {
-        Some(SoundEvent::Id(BuiltinSoundEvent::ENTITY_GENERIC_DEATH.id()))
+        Some(SoundEvent::ENTITY_GENERIC_DEATH)
+    }
+
+    fn get_voice_pitch(
+        &self,
+        is_baby: bool,
+        first_random_sample: f32,
+        second_random_sample: f32,
+    ) -> f32 {
+        vanilla_voice_pitch(is_baby, first_random_sample, second_random_sample)
     }
 
     fn get_hurt_knockback_strength(&self, _damage: &Damage) -> f32 {

@@ -12,7 +12,10 @@ use spinel_network::types::Identifier;
 use spinel_network::types::sound::SoundEvent;
 use spinel_network::{ConnectionState, DataType};
 use spinel_registry::damage_type::DamageType;
-use spinel_registry::{BuiltinSoundEvent, EntityType, Registries};
+use spinel_registry::{EntityType, Registries};
+use spinel_utils::random::{
+    VanillaLegacyRandomSource, VanillaThreadSafeLegacyRandomSource, vanilla_voice_pitch,
+};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -251,12 +254,15 @@ fn lethal_world_damage_runs_living_death_after_damage_and_sound_packets() {
     viewer.set_client(&mut viewer_client);
     viewer.mark_entered_world();
     viewer.mark_chunk_sent_to_client(PlayerChunk::new(0, 0));
-    let entity = Entity::Living(positioned_living_entity());
+    let mut living_entity = positioned_living_entity();
+    living_entity.set_random_seed(42);
+    let entity = Entity::Living(living_entity);
     let entity_id = entity.get_entity_id();
     world.add_entity(entity);
     world.add_entity(Entity::Player(viewer));
     world.process_pending_entity_visibility_refreshes().unwrap();
     viewer_client.discard_queued_outbound_packets();
+    world.set_sound_random_seed(84);
 
     assert!(
         world
@@ -286,10 +292,16 @@ fn lethal_world_damage_runs_living_death_after_damage_and_sound_packets() {
         })
         .unwrap();
     let sound_packet = EntitySoundEffectPacket::decode(&mut sound_payload.as_slice()).unwrap();
-    assert_eq!(
-        sound_packet.sound_event.0,
-        SoundEvent::Id(BuiltinSoundEvent::ENTITY_GENERIC_DEATH.id())
+    assert_eq!(sound_packet.sound_event.0, SoundEvent::ENTITY_GENERIC_DEATH);
+    let mut living_random = VanillaLegacyRandomSource::from_seed(42);
+    let expected_pitch = vanilla_voice_pitch(
+        false,
+        living_random.next_float(),
+        living_random.next_float(),
     );
+    let level_random = VanillaThreadSafeLegacyRandomSource::from_seed(84);
+    assert_eq!(sound_packet.pitch.to_bits(), expected_pitch.to_bits());
+    assert_eq!(sound_packet.seed, level_random.next_long());
 }
 
 #[test]

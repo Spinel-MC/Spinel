@@ -4,7 +4,7 @@ use spinel_nbt::{TagHandler, Taggable};
 use spinel_network::types::Vector3d;
 use spinel_network::types::sound::SoundEvent;
 use spinel_registry::damage_type::DamageType;
-use spinel_registry::{BuiltinSoundEvent, DAMAGE_TYPE_REGISTRY, Registries, RegistryKey};
+use spinel_registry::{DAMAGE_TYPE_REGISTRY, Registries, RegistryKey};
 use spinel_utils::component::text::TextComponent;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -165,12 +165,12 @@ impl Damage {
 
     pub fn get_default_sound(&self, is_player: bool) -> SoundEvent {
         if !is_player {
-            return SoundEvent::Id(BuiltinSoundEvent::ENTITY_GENERIC_HURT.id());
+            return SoundEvent::ENTITY_GENERIC_HURT;
         }
         if self.damage_type == DamageType::ON_FIRE {
-            return SoundEvent::Id(BuiltinSoundEvent::ENTITY_PLAYER_HURT_ON_FIRE.id());
+            return SoundEvent::ENTITY_PLAYER_HURT_ON_FIRE;
         }
-        SoundEvent::Id(BuiltinSoundEvent::ENTITY_PLAYER_HURT.id())
+        SoundEvent::ENTITY_PLAYER_HURT
     }
 
     pub fn build_death_screen_text(&self) -> Option<TextComponent> {

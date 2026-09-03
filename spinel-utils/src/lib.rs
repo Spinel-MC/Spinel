@@ -1,6 +1,7 @@
 pub mod color;
 pub mod component;
 pub mod constants;
+pub mod random;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Priority {

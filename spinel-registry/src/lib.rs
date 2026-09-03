@@ -72,10 +72,10 @@ pub use registry_values::mob_effect::MobEffect;
 pub use registry_values::potion::{Potion, PotionEffect};
 pub use registry_values::villager_profession::VillagerProfession;
 pub use registry_values::villager_type::VillagerType;
-pub use sound::BuiltinSoundEvent;
+pub use sound::{BuiltinSoundEvent, SoundEvent};
 
 pub mod sound_event {
-    pub use crate::sound::BuiltinSoundEvent;
+    pub use crate::sound::{BuiltinSoundEvent, SoundEvent};
 }
 
 pub mod block_entity_type {
