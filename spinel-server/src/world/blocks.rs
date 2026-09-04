@@ -1,5 +1,12 @@
 const BLOCK_PLACEMENT_COLLISION_EPSILON: f64 = 0.000001;
 
+#[derive(Clone, Copy)]
+struct ChangedBlock {
+    position: BlockPosition,
+    block_state: BlockState,
+    block: Block,
+}
+
 impl World {
     pub const fn last_block_change_time(&self) -> u128 {
         self.last_block_change_time
@@ -262,6 +269,69 @@ impl World {
         self.set_block_instance(position, block_state.into())
     }
 
+    pub fn set_block_states(
+        &mut self,
+        block_states: &[(BlockPosition, BlockState)],
+    ) -> Result<usize> {
+        if block_states.is_empty() {
+            return Ok(0);
+        }
+        self.load_chunks_for_block_states(block_states)?;
+        let mut direct_changed_blocks = Vec::with_capacity(block_states.len());
+        for (position, block_state) in block_states {
+            let block_state_is_unchanged = self
+                .chunks
+                .get(&ChunkPosition::from(*position))
+                .is_some_and(|chunk| chunk.block_state(*position) == *block_state);
+            if block_state_is_unchanged {
+                continue;
+            }
+
+            let Some(changed_block) = self.apply_loaded_block_state_with_handler(
+                *position,
+                *block_state,
+                None,
+                None,
+            )?
+            else {
+                continue;
+            };
+            direct_changed_blocks.push(changed_block);
+        }
+        if direct_changed_blocks.is_empty() {
+            return Ok(0);
+        }
+        self.refresh_last_block_change_time();
+        let mut changed_blocks = direct_changed_blocks.clone();
+        direct_changed_blocks.iter().try_for_each(|changed_block| {
+            self.execute_neighbor_block_placement_rules_for_batch(
+                changed_block.position,
+                0,
+                &mut changed_blocks,
+            )
+        })?;
+        self.finish_block_state_changes(&changed_blocks)?;
+        Ok(direct_changed_blocks.len())
+    }
+
+    fn load_chunks_for_block_states(
+        &mut self,
+        block_states: &[(BlockPosition, BlockState)],
+    ) -> Result<()> {
+        let mut loaded_chunk_positions = HashSet::new();
+        block_states.iter().try_for_each(|(position, _)| {
+            let chunk_position = ChunkPosition::new(
+                position.x.div_euclid(16),
+                position.z.div_euclid(16),
+            );
+            if loaded_chunk_positions.insert(chunk_position) {
+                self.load_chunk(chunk_position).map(|_| ())
+            } else {
+                Ok(())
+            }
+        })
+    }
+
     fn set_block_instance_with_handler(
         &mut self,
         position: BlockPosition,
@@ -335,6 +405,30 @@ impl World {
         do_block_updates: bool,
         update_distance: i32,
     ) -> Result<bool> {
+        let Some(changed_block) = self.apply_loaded_block_state_with_handler(
+            position,
+            block_instance,
+            placement,
+            destroy,
+        )?
+        else {
+            return Ok(false);
+        };
+        self.refresh_last_block_change_time();
+        if do_block_updates {
+            self.execute_neighbor_block_placement_rules(changed_block.position, update_distance)?;
+        }
+        self.finish_block_state_changes(std::slice::from_ref(&changed_block))?;
+        Ok(true)
+    }
+
+    fn apply_loaded_block_state_with_handler(
+        &mut self,
+        position: BlockPosition,
+        block_instance: impl Into<BlockInstance>,
+        placement: Option<BlockHandlerPlacement>,
+        destroy: Option<BlockHandlerDestroy>,
+    ) -> Result<Option<ChangedBlock>> {
         let block_instance = block_instance.into();
         let block_state = block_instance.block_state();
         let block = block_state.block();
@@ -343,13 +437,13 @@ impl World {
             .get(&position)
             .is_some_and(|changed_block| *changed_block == block_state)
         {
-            return Ok(false);
+            return Ok(None);
         }
         self.currently_changing_blocks.insert(position, block_state);
         let chunk_position =
             ChunkPosition::new(position.x.div_euclid(16), position.z.div_euclid(16));
         let Some(mut chunk) = self.chunks.remove(&chunk_position) else {
-            return Ok(false);
+            return Ok(None);
         };
         let block_was_set = chunk
             .try_set_block_instance_with_handler(
@@ -362,34 +456,52 @@ impl World {
             .block_was_set();
         self.chunks.insert(chunk_position, chunk);
         if !block_was_set {
-            return Ok(false);
+            return Ok(None);
         }
-        self.refresh_last_block_change_time();
-        if do_block_updates {
-            self.execute_neighbor_block_placement_rules(position, update_distance)?;
-        }
-        self.refresh_creature_pathfinding_worlds();
-        self.broadcast_block_update(position, block_state)?;
-        self.broadcast_block_entity_update(position)?;
-        self.invalidate_neighbor_chunk_lighting(position);
-        self.dispatch_world_block_update_event(position, block);
-        Ok(true)
+        Ok(Some(ChangedBlock {
+            position,
+            block_state,
+            block,
+        }))
     }
 
-    fn invalidate_neighbor_chunk_lighting(&mut self, position: BlockPosition) {
-        let Some(changed_chunk) = self.chunks.get(&ChunkPosition::from(position)) else {
-            return;
-        };
-        if !changed_chunk.is_lighting_chunk() || changed_chunk.is_lighting_invalidation_frozen() {
+    fn finish_block_state_changes(&mut self, changed_blocks: &[ChangedBlock]) -> Result<()> {
+        self.refresh_creature_pathfinding_worlds();
+        changed_blocks.iter().try_for_each(|changed_block| {
+            self.broadcast_block_update(changed_block.position, changed_block.block_state)?;
+            self.broadcast_block_entity_update(changed_block.position)
+        })?;
+        self.invalidate_neighbor_chunk_lighting_for_blocks(changed_blocks);
+        changed_blocks.iter().for_each(|changed_block| {
+            self.dispatch_world_block_update_event(changed_block.position, changed_block.block)
+        });
+        Ok(())
+    }
+
+    fn invalidate_neighbor_chunk_lighting_for_blocks(&mut self, changed_blocks: &[ChangedBlock]) {
+        let affected_section_y_positions = changed_blocks
+            .iter()
+            .filter_map(|changed_block| {
+                let changed_chunk = self.chunks.get(&ChunkPosition::from(changed_block.position))?;
+                if !changed_chunk.is_lighting_chunk()
+                    || changed_chunk.is_lighting_invalidation_frozen()
+                {
+                    return None;
+                }
+                Some(changed_block.position.y.div_euclid(16))
+            })
+            .collect::<HashSet<_>>();
+        if affected_section_y_positions.is_empty() {
             return;
         }
-        let section_y = position.y.div_euclid(16);
         self.chunks
             .values_mut()
             .filter(|chunk| chunk.is_loaded() && chunk.is_lighting_chunk())
             .for_each(|chunk| {
-                ((section_y - 1)..=(section_y + 1)).for_each(|section_y| {
-                    chunk.invalidate_section(section_y);
+                affected_section_y_positions.iter().for_each(|section_y| {
+                    ((*section_y - 1)..=(*section_y + 1)).for_each(|section_y| {
+                        chunk.invalidate_section(section_y);
+                    });
                 });
                 chunk.schedule_lighting_update();
             });
@@ -466,6 +578,50 @@ impl World {
         position: BlockPosition,
         update_distance: i32,
     ) -> Result<()> {
+        self.execute_neighbor_block_placement_rules_with(
+            position,
+            update_distance,
+            |world, neighbor_position, from_face, update_distance| {
+                world.update_neighbor_block_from_rule(
+                    neighbor_position,
+                    from_face,
+                    update_distance,
+                )
+            },
+        )
+    }
+
+    fn execute_neighbor_block_placement_rules_for_batch(
+        &mut self,
+        position: BlockPosition,
+        update_distance: i32,
+        changed_blocks: &mut Vec<ChangedBlock>,
+    ) -> Result<()> {
+        self.execute_neighbor_block_placement_rules_with(
+            position,
+            update_distance,
+            |world, neighbor_position, from_face, update_distance| {
+                world.update_neighbor_block_from_rule_for_batch(
+                    neighbor_position,
+                    from_face,
+                    update_distance,
+                    changed_blocks,
+                )
+            },
+        )
+    }
+
+    fn execute_neighbor_block_placement_rules_with(
+        &mut self,
+        position: BlockPosition,
+        update_distance: i32,
+        mut update_neighbor: impl FnMut(
+            &mut Self,
+            BlockPosition,
+            crate::events::player_block_interact::BlockFace,
+            i32,
+        ) -> Result<()>,
+    ) -> Result<()> {
         crate::events::player_block_interact::BlockFace::update_faces()
             .into_iter()
             .try_for_each(|update_face| {
@@ -475,11 +631,7 @@ impl World {
                     position.y + normal_y,
                     position.z + normal_z,
                 );
-                self.update_neighbor_block_from_rule(
-                    neighbor_position,
-                    update_face.opposite(),
-                    update_distance,
-                )
+                update_neighbor(self, neighbor_position, update_face.opposite(), update_distance)
             })
     }
 
@@ -489,36 +641,11 @@ impl World {
         from_face: crate::events::player_block_interact::BlockFace,
         update_distance: i32,
     ) -> Result<()> {
-        let Some(neighbor_block_instance) = self.loaded_block_instance_at(neighbor_position) else {
+        let Some((neighbor_block_instance, new_neighbor_block_state)) =
+            self.resolve_neighbor_block_update(neighbor_position, from_face, update_distance)
+        else {
             return Ok(());
         };
-        let neighbor_block_state = neighbor_block_instance.block_state();
-        let neighbor_block = neighbor_block_state.block();
-        if block_is_air(neighbor_block) {
-            return Ok(());
-        }
-        let Some(rule) = self.block_placement_rules.rule(neighbor_block) else {
-            return Ok(());
-        };
-        if update_distance >= rule.max_update_distance() {
-            return Ok(());
-        }
-        let new_neighbor_block_state = rule.block_update(BlockUpdateState::new(
-            self.get_handle(),
-            neighbor_position,
-            neighbor_block_state,
-            from_face,
-        ));
-        if neighbor_block_state == new_neighbor_block_state {
-            return Ok(());
-        }
-        let chunk_position = ChunkPosition::new(
-            neighbor_position.x.div_euclid(16),
-            neighbor_position.z.div_euclid(16),
-        );
-        if !self.is_chunk_loaded(chunk_position) {
-            return Ok(());
-        }
         self.set_loaded_block_instance_with_handler(
             neighbor_position,
             neighbor_block_instance.with_block_state(new_neighbor_block_state),
@@ -528,6 +655,70 @@ impl World {
             update_distance + 1,
         )?;
         Ok(())
+    }
+
+    fn update_neighbor_block_from_rule_for_batch(
+        &mut self,
+        neighbor_position: BlockPosition,
+        from_face: crate::events::player_block_interact::BlockFace,
+        update_distance: i32,
+        changed_blocks: &mut Vec<ChangedBlock>,
+    ) -> Result<()> {
+        let Some((neighbor_block_instance, new_neighbor_block_state)) =
+            self.resolve_neighbor_block_update(neighbor_position, from_face, update_distance)
+        else {
+            return Ok(());
+        };
+        let Some(changed_block) = self.apply_loaded_block_state_with_handler(
+            neighbor_position,
+            neighbor_block_instance.with_block_state(new_neighbor_block_state),
+            None,
+            None,
+        )?
+        else {
+            return Ok(());
+        };
+        changed_blocks.push(changed_block);
+        self.execute_neighbor_block_placement_rules_for_batch(
+            neighbor_position,
+            update_distance + 1,
+            changed_blocks,
+        )
+    }
+
+    fn resolve_neighbor_block_update(
+        &mut self,
+        neighbor_position: BlockPosition,
+        from_face: crate::events::player_block_interact::BlockFace,
+        update_distance: i32,
+    ) -> Option<(BlockInstance, BlockState)> {
+        let neighbor_block_instance = self.loaded_block_instance_at(neighbor_position)?;
+        let neighbor_block_state = neighbor_block_instance.block_state();
+        let neighbor_block = neighbor_block_state.block();
+        if block_is_air(neighbor_block) {
+            return None;
+        }
+        let rule = self.block_placement_rules.rule(neighbor_block)?;
+        if update_distance >= rule.max_update_distance() {
+            return None;
+        }
+        let new_neighbor_block_state = rule.block_update(BlockUpdateState::new(
+            self.get_handle(),
+            neighbor_position,
+            neighbor_block_state,
+            from_face,
+        ));
+        if neighbor_block_state == new_neighbor_block_state {
+            return None;
+        }
+        let chunk_position = ChunkPosition::new(
+            neighbor_position.x.div_euclid(16),
+            neighbor_position.z.div_euclid(16),
+        );
+        if !self.is_chunk_loaded(chunk_position) {
+            return None;
+        }
+        Some((neighbor_block_instance, new_neighbor_block_state))
     }
 
     pub fn loaded_block_at(&self, position: BlockPosition) -> Option<Block> {

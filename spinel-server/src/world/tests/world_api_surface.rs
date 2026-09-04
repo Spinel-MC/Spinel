@@ -1100,6 +1100,41 @@ fn block_mutation_dispatches_world_block_update_event_and_refreshes_timestamp() 
 }
 
 #[test]
+fn batched_block_mutation_applies_all_states_and_dispatches_each_block_event() {
+    let mut world = World::new_with_dimension_name(
+        uuid::Uuid::new_v4(),
+        spinel_registry::dimension_type::DimensionType::OVERWORLD,
+        Identifier::minecraft("overworld"),
+    );
+    let event_count = Arc::new(AtomicUsize::new(0));
+    let listener_count = event_count.clone();
+    let first_position = BlockPosition::new(1, 64, 1);
+    let second_position = BlockPosition::new(2, 64, 1);
+    world
+        .event_node()
+        .listen("WorldBlockUpdateEvent", move |_| {
+            listener_count.fetch_add(1, Ordering::SeqCst);
+        });
+    let block_states = [
+        (first_position, Block::STONE.default_state()),
+        (second_position, Block::DIRT.default_state()),
+    ];
+
+    let changed_block_count = world.set_block_states(&block_states).unwrap();
+
+    assert_eq!(changed_block_count, 2);
+    assert_eq!(
+        world.loaded_block_state_at(first_position),
+        Some(Block::STONE.default_state())
+    );
+    assert_eq!(
+        world.loaded_block_state_at(second_position),
+        Some(Block::DIRT.default_state())
+    );
+    assert_eq!(event_count.load(Ordering::SeqCst), 2);
+}
+
+#[test]
 fn world_tick_clears_changed_block_recursion_guard() {
     let mut world = World::new_with_dimension_name(
         uuid::Uuid::new_v4(),
